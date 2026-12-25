@@ -1,6 +1,8 @@
-"""High-conviction signal feed — the handoff artifact for manual review.
+"""High-conviction signal feeds — the handoff artifacts for manual review.
 
-STACK (owner-selected 2026-12-25): w90+t200 — the sweep's best-scoring variant:
+Two SEPARATE tracks on the same core stack (owner-selected 2026-12-25):
+
+CORE STACK (w90+t200):
   - >= 3 distinct non-10b5-1 insiders buying within 90 TRADING days
     (~126 calendar days; wider than the original 90-calendar-day spec by
     owner choice — fatter tail, higher mean, fewer trades)
@@ -8,19 +10,20 @@ STACK (owner-selected 2026-12-25): w90+t200 — the sweep's best-scoring variant
   - >= 1 top-exec title in the window (CEO / CFO / President)
   - >= 3 distinct buyers each buying >= $25k
   - close > 200-day SMA (long-term stabilization gate)
-  - market cap at signal date in [$300M, $2B] (EDGAR shares outstanding;
-    tickers with unknown mcap are listed separately, not silently dropped)
+  - common-stock dedupe (shortest ticker per EDGAR CIK)
+
+TRACKS (differ only in the market-cap / liquidity treatment):
+  band       mcap at signal date in [$300M, $2B]
+  satellite  mcap < $300M AND 20d avg dollar volume >= $1M/day
+             (the sub-$300M bucket is the statistically strongest — mean +8.3%,
+             PF 2.83 — but option chains there are thin; the DV floor kills
+             warrants and dead micro-caps. Manual gates still apply:
+             strike OI >= 100, spread <= 8% of mid.)
 
 Source frame: results/sweep/combined_w90.parquet (enriched at w90).
-One row per ticker whose most recent qualifying cluster fired within the feed
-window (default: last 90 days of cached data), enriched with cluster detail
-(buyer counts, plan-free $, exec titles, biggest buyer), price context
-(SMA50/SMA200 distance, 52w position), days-to-cover, market cap, and
-observable forward returns.
-
-Outputs (under results/feeds/):
-  feed_<data_end>.csv   machine-readable shortlist (band-pass + band columns)
-  feed_<data_end>.md    review sheet: top names by cluster conviction
+Outputs (under results/feeds/), one pair per track:
+  feed_<data_end>_<track>.csv   machine-readable shortlist
+  feed_<data_end>_<track>.md    review sheet: top names by cluster conviction
 
 LOCAL CACHES + EDGAR ONLY (sec.gov, throttled, cached) — no Massive API calls.
 """
@@ -49,9 +52,14 @@ from signal_engine import VectorizedSignalEngine  # noqa: E402
 
 SOURCE_FRAME = ROOT / "results" / "sweep" / "combined_w90.parquet"
 STACK_STATS = ROOT / "results" / "sweep" / "stack_stats.json"
-OPT_SIM = ROOT / "results" / "options_sim_w90_band.parquet"
+OPT_SIM_FILES = {
+    "band": ROOT / "results" / "options_sim_w90_band.parquet",
+    "satellite": ROOT / "results" / "options_sim_w90_satellite.parquet",
+}
 W90_WINDOW = 90  # trading days
-MCAP_MIN_DEFAULT, MCAP_MAX_DEFAULT = 300e6, 2e9
+MCAP_MIN, MCAP_MAX = 300e6, 2e9          # band track
+SAT_MCAP_MAX = 300e6                      # satellite track ceiling
+SAT_DV_FLOOR = 1e6                        # satellite track: $1M/day 20d avg $ volume
 
 
 def stack_mask(df: pd.DataFrame) -> pd.Series:
@@ -159,42 +167,37 @@ def price_context(ticker: str, as_of: pd.Timestamp) -> dict:
     return out
 
 
-def load_stats_line() -> str:
-    """Quote band-filtered stack stats if band_stack_stats.py has been run."""
+def load_stats_line(track: str) -> str:
+    """Quote track stock-level stats if band_stack_stats.py has been run."""
     if not STACK_STATS.exists():
-        return ("Stack stats: run `backtest/band_stack_stats.py` to populate "
-                "results/sweep/stack_stats.json.")
+        return "Stack stats: run `backtest/band_stack_stats.py` to populate stack_stats.json."
     s = json.loads(STACK_STATS.read_text())
-    parts = []
-    for key, label in [("unband", "unband"), ("band_300M_2B", "$300M-$2B band")]:
-        v = s.get(key, {})
-        if v.get("n", 0):
-            parts.append(
-                f"{label}: n={v['n']}, win {v['win']:.1%}, mean {v['mean']:+.2%}, "
-                f"{v['gt20']:.0%} of trades >+20% in 60d, PF {v['pf']:.2f}"
-            )
-    return " | ".join(parts) if parts else "Stack stats: (empty)"
+    key = "band_300M_2B" if track == "band" else "satellite_lt300M_dv1M"
+    v = s.get(key, {})
+    if not v.get("n", 0):
+        return "Stack stats: (empty)"
+    return (f"n={v['n']}, win {v['win']:.1%}, mean {v['mean']:+.2%}, "
+            f"{v['gt20']:.0%} of trades >+20% in 60d, PF {v['pf']:.2f}")
 
 
-def load_opts_line() -> str:
-    """Quote the band-stack options sim if options_sim_w90_band.py has been run."""
-    if not OPT_SIM.exists():
+def load_opts_line(track: str) -> str:
+    """Quote the track's options sim if options_sim_w90_band.py has been run."""
+    path = OPT_SIM_FILES.get(track)
+    if not path or not path.exists():
         return ""
-    sim = pd.read_parquet(OPT_SIM)
+    sim = pd.read_parquet(path)
     g = sim[(sim["holding"] == 60) & (sim["k"] == 1.25)]
     if g.empty:
         return ""
     r = g["opt_ret"]
-    return (f"Options sim on band trades (60d holds, IV=1.25xRV20, constant-IV marking): "
+    verdict = "viable" if r.mean() > 0.05 else ("viable but thin" if r.mean() > 0 else "NOT viable at rich IV")
+    return (f"Options sim on {track} trades (60d holds, IV=1.25xRV20, constant-IV marking): "
             f"opt mean {r.mean():+.1%}, win {float((r>0).mean()):.0%}, "
             f"{float((r>1).mean()):.0%} double, {float((r<-0.8).mean()):.0%} lose >80% "
-            f"of premium, EV {r.mean()*100:+.1f}¢/$. Verdict: viable but thin — the band "
-            f"excludes the <\$300M tail that powers option EV (see STRATEGY.md §10).")
+            f"of premium, EV {r.mean()*100:+.1f}c/$. Verdict: {verdict}.")
 
 
-def build_feed(window_days: int = 90, top_n: int = 25,
-               mcap_min: float = MCAP_MIN_DEFAULT, mcap_max: float = MCAP_MAX_DEFAULT,
-               band: bool = True) -> Path:
+def build_feed(track: str, window_days: int = 90, top_n: int = 25) -> Path:
     df = pd.read_parquet(SOURCE_FRAME)
     df = df[stack_mask(df)].copy()
     if df.empty:
@@ -226,8 +229,7 @@ def build_feed(window_days: int = 90, top_n: int = 25,
     cik_map = load_ticker_cik_map(ROOT / "data_cache" / "company_tickers.json")
     store = SharesOutstandingStore(ROOT / "data_cache" / "edgar_shares")
 
-    # Common-stock dedupe: drop preferred / when-issued / warrant duplicates
-    # (e.g. SIGIP->SIGI, MBINN->MBIN, ONMDW->ONMD) before enrichment.
+    # Common-stock dedupe before enrichment.
     kept, dropped = common_stock_filter(agg["ticker"].tolist(), cik_map)
     agg = agg[agg["ticker"].isin(kept)]
 
@@ -235,7 +237,6 @@ def build_feed(window_days: int = 90, top_n: int = 25,
     for _, r in agg.iterrows():
         detail = cluster_detail(r["ticker"], r["last_signal"], engine)
         ctx = price_context(r["ticker"], r["last_signal"])
-        # Market cap at signal date (EDGAR shares outstanding x close)
         mcap = np.nan
         cik = cik_map.get(r["ticker"])
         if cik:
@@ -244,103 +245,162 @@ def build_feed(window_days: int = 90, top_n: int = 25,
                 mcap = shares * float(r["close"])
         rows.append({
             "ticker": r["ticker"],
+            "track": track,
             "last_signal": r["last_signal"].date(),
             "signal_days_in_window": int(r["signal_days"]),
             "market_cap": mcap,
-            "band_pass": bool(pd.notna(mcap) and mcap_min <= mcap <= mcap_max) if band else True,
             **detail,
             **ctx,
             "avg_dollar_volume_20d": r["avg_dollar_volume_20d"],
             "days_to_cover": r["days_to_cover"],
         })
     feed = pd.DataFrame(rows)
+
+    # Track assignment.
+    if track == "band":
+        feed["track_pass"] = feed["market_cap"].between(MCAP_MIN, MCAP_MAX)
+    elif track == "satellite":
+        feed["track_pass"] = (
+            feed["market_cap"].notna()
+            & (feed["market_cap"] < SAT_MCAP_MAX)
+            & (feed["avg_dollar_volume_20d"] >= SAT_DV_FLOOR)
+        )
+    else:
+        raise ValueError(f"unknown track {track}")
+
     feed = feed.sort_values("plan_free_value", ascending=False).reset_index(drop=True)
+    pass_df = feed[feed["track_pass"]]
+    fail_df = feed[~feed["track_pass"]]
 
     out_dir = ROOT / "results" / "feeds"
     out_dir.mkdir(parents=True, exist_ok=True)
     tag = data_end.strftime("%Y%m%d")
-    csv_path = out_dir / f"feed_{tag}.csv"
+    csv_path = out_dir / f"feed_{tag}_{track}.csv"
     feed.to_csv(csv_path, index=False)
 
-    band_df = feed[feed["band_pass"]] if band else feed
-    unknown_df = feed[feed["market_cap"].isna()] if band else feed.iloc[0:0]
-    out_df_df = feed[(~feed["band_pass"]) & feed["market_cap"].notna()] if band else feed.iloc[0:0]
+    stats_line = load_stats_line(track)
+    if track == "band":
+        stack_desc = (
+            "**Stack (w90+t200, band track):** >=3 distinct non-10b5-1 insiders in "
+            "90 trading days (~126 cal days) | plan-free cluster >= $100k | top-exec title "
+            "(CEO/CFO/President) | >=3 buyers each >= $25k | close > 200-day SMA | "
+            "**market cap at signal in $0.3B-$2.0B**. Window: last "
+            f"{window_days} days of cached data."
+        )
+    else:
+        stack_desc = (
+            "**Stack (w90+t200, SATELLITE track):** same core stack as the band feed, "
+            "**market cap at signal < $0.3B AND 20d avg dollar volume >= $1M/day** "
+            "(liquidity floor; warrants and dead micro-caps fail it). The sub-$300M "
+            "bucket is the strongest in the grid (mean +8.3%, PF 2.83 pre-floor) but "
+            f"option chains are thin — manual gates below are MANDATORY here. Window: "
+            f"last {window_days} days of cached data."
+        )
 
-    stats_line = load_stats_line()
     md = [
-        f"# High-Conviction Cluster Feed — signals through {data_end.date()}",
+        f"# High-Conviction Cluster Feed — {track.upper()} track — signals through {data_end.date()}",
         "",
-        f"**Stack (w90+t200, owner-selected):** >=3 distinct non-10b5-1 insiders in "
-        f"90 trading days (~126 cal days) | plan-free cluster >= $100k | top-exec title "
-        f"(CEO/CFO/President) | >=3 buyers each >= $25k | close > 200-day SMA"
-        + (f" | **market cap at signal in ${mcap_min/1e9:.1f}B-${mcap_max/1e9:.1f}B**" if band else "")
-        + f". Window: last {window_days} days of cached data.",
+        stack_desc,
         "",
-        f"Stack performance (60d holds, 2021-2025): {stats_line}",
+        f"Track performance (60d holds, 2021-2025): {stats_line}",
         "",
     ]
-    opts_line = load_opts_line()
+    opts_line = load_opts_line(track)
     if opts_line:
         md += [opts_line, ""]
+    dropped_note = (
+        f" ({len(dropped)} non-common-stock duplicates dropped: "
+        + ", ".join(f"{k}\u2192{v}" for k, v in dropped.items()) + ")"
+        if dropped else ""
+    )
     md += [
-        f"**{len(band_df)} names in band**"
-        + (f" ({len(out_df_df)} out-of-band, {len(unknown_df)} unknown-mcap — see appendix"
-           + (f", {len(dropped)} non-common-stock duplicates dropped: "
-              + ", ".join(f"{k}\u2192{v}" for k, v in dropped.items()) if dropped else "")
-           + ")." if band and (len(out_df_df) or len(unknown_df) or dropped) else "."),
+        f"**{len(pass_df)} names pass**{dropped_note}. "
+        f"{len(fail_df)} stack names fail the track filter (see appendix).",
         "Sorted by plan-free cluster value. Forward returns are raw close-to-close, "
         "observable only where cached history extends past the signal (— = unresolved).",
         "",
-        f"## Top {min(top_n, len(band_df))} by cluster conviction",
+        f"## Top {min(top_n, len(pass_df))} by cluster conviction",
         "",
-        "| Ticker | Mkt cap | Last signal | Buyers (plan-free) | Cluster $ (plan-free) | Exec titles | "
-        "Top buyer | Close | vs SMA200 | 20d $Vol | DTC | Fwd 30/60/90d |",
+        "| Ticker | Mkt cap | 20d $Vol | Last signal | Buyers (plan-free) | Cluster $ (plan-free) | Exec titles | "
+        "Top buyer | Close | vs SMA200 | DTC | Fwd 30/60/90d |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
-    for _, r in band_df.head(top_n).iterrows():
+    for _, r in pass_df.head(top_n).iterrows():
         fwd = "/".join(
             f"{r[c]:+.0%}" if pd.notna(r[c]) else "—" for c in ["fwd_30d", "fwd_60d", "fwd_90d"]
         )
         sma = f"{r['sma200_dist_pct']:+.1%}" if pd.notna(r["sma200_dist_pct"]) else "—"
         dv = f"${r['avg_dollar_volume_20d']/1e6:.1f}M" if pd.notna(r["avg_dollar_volume_20d"]) else "—"
         dtc = f"{r['days_to_cover']:.1f}" if pd.notna(r["days_to_cover"]) else "—"
-        mc = f"${r['market_cap']/1e9:.2f}B" if pd.notna(r["market_cap"]) else "—"
+        mc = f"${r['market_cap']/1e9:.2f}B" if pd.notna(r["market_cap"]) else "unknown"
         md.append(
-            f"| {r['ticker']} | {mc} | {r['last_signal']} | {r['buyers_total']} ({r['buyers_plan_free']}) | "
+            f"| {r['ticker']} | {mc} | {dv} | {r['last_signal']} | {r['buyers_total']} ({r['buyers_plan_free']}) | "
             f"${r['plan_free_value']:,.0f} | {r['exec_titles'] or '—'} | {r['top_buyer'] or '—'} | "
-            f"${r['close']:.2f} | {sma} | {dv} | {dtc} | {fwd} |"
+            f"${r['close']:.2f} | {sma} | {dtc} | {fwd} |"
         )
 
-    if band and (len(out_df_df) or len(unknown_df)):
-        md += ["", "## Appendix — not in band", ""]
-        for _, r in pd.concat([out_df_df, unknown_df]).head(30).iterrows():
-            mc = f"${r['market_cap']/1e9:.2f}B" if pd.notna(r["market_cap"]) else "unknown"
-            md.append(f"- **{r['ticker']}** ({mc}, last signal {r['last_signal']}, "
-                      f"cluster ${r['plan_free_value']:,.0f})")
+    if len(fail_df):
+        md += ["", "## Appendix — stack names failing the track filter", ""]
+        for _, r in fail_df.head(30).iterrows():
+            mc = f"${r['market_cap']/1e9:.2f}B" if pd.notna(r["market_cap"]) else "unknown mcap"
+            dv = f"${r['avg_dollar_volume_20d']/1e6:.2f}M/d" if pd.notna(r["avg_dollar_volume_20d"]) else "?"
+            reason = []
+            if pd.isna(r["market_cap"]):
+                reason.append("mcap unknown")
+            elif track == "band":
+                reason.append("mcap outside $0.3B-$2B")
+            else:
+                if r["market_cap"] >= SAT_MCAP_MAX:
+                    reason.append("mcap >= $0.3B (belongs to band feed)")
+                if pd.notna(r["avg_dollar_volume_20d"]) and r["avg_dollar_volume_20d"] < SAT_DV_FLOOR:
+                    reason.append(f"DV ${r['avg_dollar_volume_20d']/1e6:.2f}M < $1M floor")
+            md.append(f"- **{r['ticker']}** ({mc}, {dv}, last signal {r['last_signal']}, "
+                      f"cluster ${r['plan_free_value']:,.0f}) — {'; '.join(reason) or 'fail'}")
 
-    md += [
-        "",
-        "## Before buying options (checklist per name)",
-        "1. Deep read: why is it cheap, what breaks, what catalyzes (STRATEGY.md §3).",
-        "2. IV check: current chain — compute the ATM call's breakeven move at your target "
-        "DTE; require it to be beatable given the stack's historical move distribution "
-        "(~23% of band-stack trades moved >15% within 60d; ~21% >20%).",
-        "3. Liquidity: strike OI >= 100, spread <= 8-10% of mid; limit orders at mid — "
-        "small/mid-cap option spreads are wide and the viability sim priced at mid.",
-        "4. Structure: long-dated calls (6-18mo, delta .4-.6) primary; spreads when IV rank "
-        "is elevated. Never naked puts (stock obligation).",
-        "5. Size so any single position can go to zero (~8% of band-stack trades lost >80% "
-        "of premium in the sim); correlated clusters = one basket.",
+    if track == "band":
+        checklist = [
+            "## Before buying options (checklist per name)",
+            "1. Deep read: why is it cheap, what breaks, what catalyzes (STRATEGY.md §3).",
+            "2. IV check: current chain — compute the ATM call's breakeven move at your target "
+            "DTE; require it to be beatable given the stack's historical move distribution "
+            "(~21-23% of band-track trades moved >15-20% within 60d).",
+            "3. Liquidity: strike OI >= 100, spread <= 8-10% of mid; limit orders at mid — "
+            "small/mid-cap option spreads are wide and the viability sim priced at mid.",
+            "4. Structure: long-dated calls (6-18mo, delta .4-.6) primary; spreads when IV rank "
+            "is elevated. Never naked puts (stock obligation).",
+            "5. Size so any single position can go to zero (~8% of band-track trades lost >80% "
+            "of premium in the sim); correlated clusters = one basket.",
+        ]
+    else:
+        checklist = [
+            "## Before buying options — SATELLITE gates (MANDATORY, chains are thin)",
+            "1. Deep read: why is it cheap, what breaks, what catalyzes (STRATEGY.md §3). "
+            "Micro-cap turnarounds die faster — scrutinize survival (cash runway, debt).",
+            "2. Chain existence: if no listed options at all, SKIP (the signal may still be "
+            "right for a watchlist, but this track is options-only).",
+            "3. Liquidity gates: strike OI >= 100 AND spread <= 8% of mid AND underlying "
+            "20d $Vol >= $1M (pre-filtered, but re-check at trade time). Limit orders at mid "
+            "or better — NEVER market orders; the viability sim priced at mid and real fills "
+            "will be worse here than anywhere else.",
+            "4. IV check: breakeven move at target DTE vs the satellite move distribution "
+            "(fattest tail in the grid: ~32% of pre-floor sub-$300M trades moved >20% in 60d). "
+            "If IV is rich (IV rank > 70), prefer debit spreads to cut premium outlay.",
+            "5. Structure: long-dated calls (6-18mo, delta .4-.6); debit spreads when IV rich. "
+            "Never naked puts (stock obligation).",
+            "6. Size: smallest of all — assume any position goes to zero (~8% lost >80% of "
+            "premium in the sim); correlated micro-cap clusters = one basket; total satellite "
+            "book should be a small fraction of the band book.",
+        ]
+    md += [""] + checklist + [
         "",
         "_Feed generated from local caches + EDGAR (sec.gov) only — no Massive API calls. "
         "Re-run when fresh Form 4 data lands: "
         "`.venv/bin/python backtest/build_signal_feed.py --window-days 90`_",
     ]
-    md_path = out_dir / f"feed_{tag}.md"
+    md_path = out_dir / f"feed_{tag}_{track}.md"
     md_path.write_text("\n".join(md))
-    print(f"Feed: {len(band_df)} in-band names "
-          f"(+{len(out_df_df)} out-of-band, +{len(unknown_df)} unknown) | "
-          f"CSV {csv_path} | MD {md_path}")
+    print(f"[{track}] Feed: {len(pass_df)} pass (+{len(fail_df)} fail) | "
+          f"CSV {csv_path.name} | MD {md_path.name}")
     return csv_path
 
 
@@ -348,14 +408,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--window-days", type=int, default=90)
     ap.add_argument("--top-n", type=int, default=25)
-    ap.add_argument("--mcap-min", type=float, default=MCAP_MIN_DEFAULT)
-    ap.add_argument("--mcap-max", type=float, default=MCAP_MAX_DEFAULT)
-    ap.add_argument("--no-band", action="store_true", help="disable the market-cap band")
+    ap.add_argument("--track", choices=["band", "satellite", "both"], default="both")
     args = ap.parse_args()
-    build_feed(
-        window_days=args.window_days,
-        top_n=args.top_n,
-        mcap_min=args.mcap_min,
-        mcap_max=args.mcap_max,
-        band=not args.no_band,
-    )
+    tracks = ["band", "satellite"] if args.track == "both" else [args.track]
+    for t in tracks:
+        build_feed(track=t, window_days=args.window_days, top_n=args.top_n)

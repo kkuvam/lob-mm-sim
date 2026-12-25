@@ -32,6 +32,8 @@ from backtest.run_high_conviction_backtest import CONFIG  # noqa: E402
 COMBINED = ROOT / "results" / "sweep" / "combined_w90.parquet"
 OUT_JSON = ROOT / "results" / "sweep" / "stack_stats.json"
 MCAP_MIN, MCAP_MAX = 300e6, 2e9
+SAT_MCAP_MAX = 300e6   # satellite track: market cap below this
+SAT_DV_FLOOR = 1e6     # satellite track: >= $1M/day 20d avg dollar volume
 BUCKETS = [
     ("<300M", None, MCAP_MIN),
     ("300M-1B", MCAP_MIN, 1e9),
@@ -123,6 +125,14 @@ def main():
             bmask = stack["mcap"].between(lo, hi)
         results[f"bucket_{label}"] = metrics(run_backtest(stack, bmask))
     results["unknown_mcap"] = metrics(run_backtest(stack, unknown))
+
+    # Satellite track: sub-$300M + liquidity floor (warrants/illiquid names die here).
+    sat = (
+        stack["mcap"].notna()
+        & (stack["mcap"] < SAT_MCAP_MAX)
+        & (stack["avg_dollar_volume_20d"] >= SAT_DV_FLOOR)
+    )
+    results["satellite_lt300M_dv1M"] = metrics(run_backtest(stack, sat))
 
     print("\n=== w90+t200 stack, 60d holds, by market-cap treatment ===")
     for k, v in results.items():

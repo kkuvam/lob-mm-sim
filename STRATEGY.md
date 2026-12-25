@@ -351,3 +351,41 @@ mid-price fills, no spread costs.
 Top by plan-free cluster value: KODK ($277M cluster — Executive Chairman/CEO $18M),
 SI, SHEN, ABAT, BY, NUVB, SMRT, OBK, MBIN, ADTN, GLRE, MATV, EVLV, CIVB, NBBK, PRSU.
 Re-run when fresh Form 4 data lands (caches end 2025-12-31).
+
+### 10f. SATELLITE track (owner-approved 2026-12-25): sub-$300M + liquidity floor
+Same w90+t200 core stack; **market cap < $300M at signal AND 20d avg dollar
+volume >= $1M/day**. The $1M floor is data-set (sub-$300M stack rows: p50 DV
+$0.79M/day) — it kills warrants (ONMDW $2k/day) and dead micro-caps (AYTU
+$0.2M/day) while keeping 33/60 sub-$300M tickers. Feeds are SEPARATE files:
+feed_<tag>_band.* and feed_<tag>_satellite.*.
+
+Stock-level (60d holds, 2021-2025): **n=50, win 64.0%, mean +8.31%, med +3.37%,
+>20% 28.0%, PF 3.67** — the DV floor IMPROVED the raw <300M bucket (PF 2.83).
+
+Options sim (satellite trades, IV=k x RV20):
+
+| hold | k | n | opt mean | win | >2x | <-80% | EV/$1 | prem % |
+|---|---|---|---|---|---|---|---|---|
+| 60td | 1.25 | 50 | +12.6% | 58.0% | 2.0% | 2.0% | +0.126 | 23.7% |
+| 60td | 1.50 | 50 | +8.8% | 56.0% | 2.0% | 2.0% | +0.088 | — |
+| 90td | 1.25 | 49 | +12.8% | 59.2% | 2.0% | 0.0% | +0.128 | 29.2% |
+| 30td | 1.25 | 56 | +10.2% | 53.6% | 10.7% | 8.9% | +0.102 | 16.2% |
+
+**Satellite dominates the band track on options EV** (+12.6c/$ vs +9.2c/$ at
+k=1.25/60d), with a smoother profile (58% win vs 40%, positive median, only 2%
+big losers vs 8%) — at the cost of: n=50 (~10/yr), premium cost 24-29% of spot
+(RV median ~58%... these are high-vol names), and REAL-WORLD spread risk the
+sim (mid-price fills) understates more here than anywhere. Satellite feed as of
+2025-12-31: 3 names (RLMD, SPWH, FOSL). RLMD note: +324% above SMA200 — the
+trend gate passed via a huge run; the "deep value entry" premise is compromised
+on that one; manual review should weigh it.
+
+### 10g. EDGAR coverage gaps (disclosed, not chased)
+- ~100 stack tickers have NO CIK mapping (EDGAR's company_tickers.json is a
+  CURRENT snapshot; delisted/renamed 2021-2025 names dropped out) or are
+  non-common-stock (warrants/preferred/rights).
+- 21 CIKs map but their dei concept 404s persistently (retried; FCNCA, GEF,
+  PIII, TKO, GSAT, ZETA, HYPR, PGY, MSTR...). Some could be in-band mid-caps;
+  they sit in the unknown-mcap bucket (n=199, win 60.3%, mean +4.28% — reported
+  in §10b) and in the feed appendices. Fallback if ever needed: manual 10-K
+  cover-page share counts for the handful that matter.
