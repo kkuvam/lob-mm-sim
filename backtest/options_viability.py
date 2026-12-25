@@ -74,10 +74,13 @@ def load_price(ticker: str):
         return None
 
 
-def simulate_trade_file(holding: int, k_premiums=K_PREMIUMS) -> pd.DataFrame:
-    """Returns one row per (trade, k) with stock and option outcomes."""
-    path = RESULTS / f"trades_S4_trend_{holding}d.parquet"
-    trades = pd.read_parquet(path)
+def simulate_trade_file(holding: int, k_premiums=K_PREMIUMS,
+                        trades: "pd.DataFrame | None" = None) -> pd.DataFrame:
+    """Returns one row per (trade, k) with stock and option outcomes.
+    `trades`: optional pre-built trade frame; default reads the S4 stack log."""
+    if trades is None:
+        path = RESULTS / f"trades_S4_trend_{holding}d.parquet"
+        trades = pd.read_parquet(path)
     trades = trades[trades["trade_return"].notna()].copy()
     dte = DTE_BY_HOLDING[holding]
 

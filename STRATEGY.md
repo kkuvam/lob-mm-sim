@@ -288,3 +288,66 @@ liquid strikes only); trade-level EV ignores concurrency/correlation.
    (pending) will trim the worst.
 7. **10b5-1 flag sparsity**: only 0.2% of cached buys carry the flag — the exclusion
    layer is nearly inert; kept as free insurance, not a real filter on this feed.
+
+---
+
+## 10. FEED STACK SWITCH + MCAP BAND (owner decisions, 2026-12-25)
+
+Owner picked: **(1)** pull the EDGAR mcap band, **(2)** switch the feed to w90+t200.
+
+### 10a. Feed stack (now live in backtest/build_signal_feed.py)
+w90+t200: >=3 distinct non-10b5-1 buyers in 90 TRADING days (~126 cal days —
+wider than the original 90-calendar-day spec by owner choice) | plan-free cluster
+>= $100k | top-exec title | >=3 buyers each >= $25k | close > 200-day SMA |
+**mcap at signal date in $300M-$2B** (EDGAR dei:EntityCommonStockSharesOutstanding,
+historical — no lookahead). Source: results/sweep/combined_w90.parquet.
+
+### 10b. Band results (w90+t200 stack, 60d holds, 2021-2025)
+| treatment | n | win | mean | >20% | PF |
+|---|---|---|---|---|---|
+| unband | 577 | 57.4% | +4.74% | 22.2% | 2.10 |
+| **$300M-$2B band** | **165** | **53.3%** | **+3.92%** | **21.2%** | **1.84** |
+| <$300M bucket | 100 | 58.0% | +8.29% | 32.0% | 2.83 |
+| $300M-1B | 117 | 57.3% | +3.61% | 22.2% | 1.79 |
+| $1B-2B | 56 | 51.8% | +2.84% | 14.3% | 1.69 |
+| >$2B | 126 | 57.9% | +2.72% | 8.7% | 2.10 |
+| unknown mcap | 199 | 60.3% | +4.28% | 23.6% | 1.89 |
+
+- The band is RIGHT for options: >$2B names almost never move enough (>20% in only
+  8.7% of trades) to beat IV fees.
+- BUT the <$300M bucket is statistically the strongest (mean +8.3%, PF 2.83) — the
+  band sacrifices the fattest tail. Micro-cap options liquidity (spreads, OI) is the
+  counterargument; the viability sim priced at mid, so that edge is partly illusory.
+  OPEN DECISION for owner: consider a sub-$300M "satellite" track with strict
+  liquidity rules (strike OI >= 100, spread <= 8%).
+- Unknown-mcap rows (20-F filers / no dei tag; ~29% of rows) are listed in the feed
+  appendix, never silently dropped.
+
+### 10c. Common-stock dedupe
+Preferred / when-issued / warrant tickers share the issuer's EDGAR CIK with the
+common stock and are longer: SIGIP->SIGI, MBINN->MBIN, STRC->MSTR, ONMDW->ONMD.
+Rule: keep shortest ticker per CIK (backtest/marketcap.py:common_stock_filter),
+applied to both the stats and the feed. Dropped names are logged in the feed header.
+
+### 10d. Options viability RE-validated on the band stack
+(backtest/options_sim_w90_band.py; same BS method, IV = k x RV20, constant-IV marking)
+
+| hold | k | n | opt mean | win | >2x | <-80% | EV/$1 | prem % |
+|---|---|---|---|---|---|---|---|---|
+| 60td | 1.25 | 165 | +9.2% | 40.0% | 7.3% | 7.9% | +0.092 | 16.4% |
+| 60td | 1.50 | 165 | +3.7% | 39.4% | 6.7% | 6.1% | +0.037 | 19.4% |
+| 90td | 1.25 | 160 | +8.6% | 42.5% | 6.2% | 3.7% | +0.086 | 20.4% |
+| 30td | 1.25 | 191 | +5.8% | 38.7% | 12.6% | 17.3% | +0.058 | 11.0% |
+
+VERDICT on the feed stack: **viable but thin**. EV stays positive across k at 60/90d
+holds (book view: +$92/trade at k=1.25, 60d), but weaker than the unband stack
+(+14.3¢/$) because the band excludes the micro-cap tail. Profile is lottery-shaped:
+~40% win, negative median, 7% double — size assuming any position goes to zero.
+30d holds remain marginal (negative at rich IV). Same caveats: constant-IV marking,
+mid-price fills, no spread costs.
+
+### 10e. Feed as of 2025-12-31 (last cached data)
+17 in-band names (+25 out-of-band, +3 unknown, 2 duplicates dropped).
+Top by plan-free cluster value: KODK ($277M cluster — Executive Chairman/CEO $18M),
+SI, SHEN, ABAT, BY, NUVB, SMRT, OBK, MBIN, ADTN, GLRE, MATV, EVLV, CIVB, NBBK, PRSU.
+Re-run when fresh Form 4 data lands (caches end 2025-12-31).

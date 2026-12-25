@@ -24,9 +24,10 @@ import urllib.request
 from pathlib import Path
 from typing import Dict, Optional
 
+import numpy as np
 import pandas as pd
 
-EDGAR_UA = "quant-research kv@example.com"  # SEC requires a UA with contact info
+EDGAR_UA = "quant-research kuvam@example.com"  # SEC requires a UA with contact info
 COMPANY_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 COMPANY_CONCEPT_URL = (
     "https://data.sec.gov/api/xbrl/companyconcept/CIK{cik}/dei/EntityCommonStockSharesOutstanding.json"
@@ -43,6 +44,34 @@ def load_ticker_cik_map(cache_path: Path) -> Dict[str, str]:
     with open(cache_path) as f:
         data = json.load(f)
     return {v["ticker"].upper(): str(v["cik_str"]).zfill(10) for v in data.values()}
+
+
+def common_stock_filter(tickers, cik_map: Dict[str, str]):
+    """Keep one ticker per CIK — the shortest is the common-stock proxy.
+
+    Preferred (SIGIP vs SIGI), when-issued (MBINN vs MBIN) and warrant (ONMDW
+    vs ONMD) tickers share the issuer's CIK with the common stock and are
+    longer. Tickers with no CIK mapping are kept (cannot be classified).
+    Returns (kept_list, dropped_dict {dropped: kept}).
+    """
+    from collections import defaultdict
+
+    cik_groups = defaultdict(list)
+    for t in tickers:
+        cik = cik_map.get(str(t).upper())
+        if cik:
+            cik_groups[cik].append(t)
+    kept, dropped = [], {}
+    for ts in cik_groups.values():
+        ts_sorted = sorted(ts, key=lambda x: (len(x), str(x)))
+        kept.append(ts_sorted[0])
+        for t in ts_sorted[1:]:
+            dropped[t] = ts_sorted[0]
+    mapped = {t for ts in cik_groups.values() for t in ts}
+    for t in tickers:
+        if t not in mapped:
+            kept.append(t)
+    return kept, dropped
 
 
 class SharesOutstandingStore:
@@ -143,8 +172,9 @@ def market_cap_at(
     ends = df["end_date"].to_numpy()
     shares = df["shares"].to_numpy()
     date_values = pd.to_datetime(dates).to_numpy()
-    # index of last end_date <= each date
-    idx = pd.Series(date_values).searchsorted(pd.Series(ends), side="right") - 1
-    out = pd.Series(shares[idx.to_numpy()], index=dates.index, dtype="float64")
-    out[idx.to_numpy() < 0] = float("nan")
+    # Position of each DATE within the sorted filing-end array (one per date).
+    # side="right" -> count of filings with end_date <= signal date.
+    idx_arr = np.searchsorted(ends, date_values, side="right") - 1
+    out = pd.Series(shares[idx_arr], index=dates.index, dtype="float64")
+    out[idx_arr < 0] = float("nan")
     return (out * pd.Series(closes).to_numpy()).set_axis(dates.index)
