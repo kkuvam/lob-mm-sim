@@ -3,3 +3,7 @@ __pycache__/
 *.pyc
 node_modules/
 .venv/
+
+# local caches + heavy artifacts
+data_cache/
+results/**/*.parquet

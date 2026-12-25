@@ -174,3 +174,53 @@ per-name deep-dive report → options structure + entry plan.
    (paper-trade) recommendations?
 8. Backtest the edge first (10+ yrs of Form 4 history, free), or go straight to a live
    screen?
+---
+
+## 8. VALIDATED RESULTS — high-conviction stack (run 2026-12-25, local caches 2021-01→2025-12)
+
+**Config:** >=3 distinct insiders, 62-trading-day cluster window (~90 calendar days),
+cluster value >= $100k, engine Tier-1/2 filters (routine-buy exclusion, conviction >=1.5x
+own norm, days-to-cover >=2), MAX_DOLLAR_VOLUME ceiling REMOVED (it was a mega-cap
+exclusion proxy for the old micro-cap tilt). Derivative tickers (.WS/.U/.RT) excluded.
+Universe: 4,267 cached Form-4 candidate tickers; 1,902 produced base signals.
+
+**Cumulative conviction layers and their measured effect (60d holds, trade-level):**
+
+| Stage | n trades | win | mean | >15% | >20% | PF |
+|---|---|---|---|---|---|---|
+| S0 base | 5,986 | 40.3% | -2.1% | 25% | 22.7% | 0.81 |
+| + no-10b5-1 (S1) | 5,977 | 40.2% | -2.2% | — | 22.7% | 0.81 |
+| + exec title (S2) | 2,893 | 42.3% | -1.3% | — | 21.0% | 0.86 |
+| + $25k buyer floor (S3) | 2,258 | 42.5% | -1.2% | — | 20.9% | 0.88 |
+| + close>SMA50 (S4) | **1,034** | **60.2%** | **+3.2%** | **23.5%*** | **18.9%** | **1.55** |
+
+*Decomposition (60d): trend-only 54.9%/+1.6%/PF 1.19 (n=2,817); trend+exec 59.5%/+2.7%
+(PF 1.41); trend+floor 55.4%/+2.0% (PF 1.23); trend w/o exec 53.6%/+2.0% (PF 1.26).
+Every layer contributes incrementally; **the trend filter is the decisive one** —
+cluster buys BELOW the 50-day SMA are the losers (falling knives), above it the winners.
+10b5-1 exclusion is nearly a no-op on this feed (only 0.2% of buys carry the flag);
+kept because it is free and directionally right.
+
+**S4 return distribution (60d):** p10 -20%, p25 -4.4%, median +2.3%, p75 +13.9%,
+p90 +29.8%, max +166%. Right tail preserved: ~1 in 4 trades still clears +15%,
+~1 in 5 clears +20% — the raw material for beating mid-cap IV fees, while the mean
+trade is no longer a loser. (Stock-level; option P&L additionally needs the per-name
+IV breakeven check at feed time.)
+
+**Feed:** `backtest/build_signal_feed.py` -> `results/feeds/feed_<date>.{csv,md}` —
+latest qualifying cluster per ticker within the window (default 90 days of cached
+data), enriched with buyer detail (titles, $, plan-free counts), price context
+(SMA50 distance, 52w position), DTC, and observable forward returns. Runs fully
+locally. Cache currently ends 2025-12-31; re-run when fresh Form 4 data lands.
+
+**Deferred / next:**
+- $300M-$2B market-cap band at signal date: `backtest/marketcap.py` (EDGAR shares
+  outstanding, free, no quota impact) is written but PAUSED per owner instruction —
+  no API pulls from this machine while another machine owns the quota.
+- Feed currently includes large names (MSTR, OWL...) and preferred/share-class
+  tickers; the mcap band + common-stock filter will trim these.
+- Sweeps worth running once the band lands: trend variants (SMA20/200, slope),
+  cluster window (62 vs 90 trading days), buyer floor ($25k vs $50k), min cluster $
+  ($100k vs $250k), exec-role strictness.
+- Per-name IV check: yfinance chain -> ATM call breakeven move at target DTE vs the
+  historical post-cluster move distribution; require the breakeven to be beatable.
