@@ -224,3 +224,67 @@ locally. Cache currently ends 2025-12-31; re-run when fresh Form 4 data lands.
   ($100k vs $250k), exec-role strictness.
 - Per-name IV check: yfinance chain -> ATM call breakeven move at target DTE vs the
   historical post-cluster move distribution; require the breakeven to be beatable.
+
+---
+
+## 9. RESULTS LOG — sweep, options viability, audits (2026-12-25)
+
+### 9a. Parameter sweep (270 variants: window 40/62/90td x buyer floor $10k/$25k/$50k
+x cluster $ $100k/$250k/$500k x exec any/strict x trend none/SMA20/SMA50/SMA200/slope)
+
+- **Trend filter is the load-bearing wall**: the bottom-5 variants are ALL trend=none
+  (win ~40%, mean -1.8..-2.6%, PF ~0.75). Every positive variant needs a trend gate.
+- **Best-scored variants**: 90-trading-day window (~126 cal days) + close>SMA200:
+  mean +4.6%, PF ~2.0, >20% moves 22.5%, but n~550-700 (vs 1,034) and win ~56-57%.
+- **Baseline (owner spec: 62td ~ 90 cal days, $25k floor, any-exec, close>SMA50)**:
+  n=1,034, win 60.2%, median +2.3%, PF 1.55 — best win rate & median of the grid.
+- Trade-off: baseline = higher win rate/median; w90+t200 = fatter tail/higher mean.
+  For options (which need large moves) the w90+t200 profile is tempting but widens the
+  window beyond the 90-day spec. Feed stays on the validated baseline until owner picks.
+- Reproducibility check: sweep baseline row reproduces the main run exactly (n=1034,
+  win 60.2%, mean +3.16%). Deterministic pipeline confirmed.
+
+### 9b. Options viability (Black-Scholes sim on S4 trades, cached paths, no API)
+
+ATM calls bought at entry (strike=entry price), IV = k x RV20 (k=1.0/1.25/1.5 sweep),
+marked at the stock trade's exit with remaining time value, r=4%, constant IV.
+
+| Hold | k | n | opt mean | opt win | >2x | <-80% | EV/$1 | avg prem % |
+|---|---|---|---|---|---|---|---|---|
+| 30td | 1.25 | 1,178 | +15.8% | 45.8% | 13.2% | 11.2% | +0.158 | 12.7% |
+| 60td | 1.25 | 1,034 | +14.3% | 51.9% | 7.3% | 6.3% | +0.143 | 18.9% |
+| 60td | 1.50 | 1,034 | +8.8% | 50.1% | 5.9% | 5.9% | +0.088 | 22.0% |
+| 90td | 1.25 | 1,024 | +12.3% | 54.0% | 6.0% | 5.5% | +0.123 | 23.2% |
+
+**VERDICT: VIABLE.** Even paying a 50% IV premium over realized vol, ATM calls on the
+S4 stack have positive EV (+9..+16 cents per dollar). Profile is textbook convexity:
+~half win small, ~6-13% double or better, losers capped at -100% of premium. Book view
+($1k/trade, 60td): +$142/trade average, best +$11.8k, worst -$1k.
+Context: these names are HIGH-vol (RV20 median 63%, p90 154%) — a 60d ATM call costs
+~19% of spot. The edge comes from the move distribution (30% of trades move >10%,
+23% >15%) + convexity, NOT from cheap premium.
+Limitations: constant-IV marking (no crush model); NO option bid/ask spread costs
+(small/mid-cap spreads are wide — real fills worse than mid; use limit orders at mid,
+liquid strikes only); trade-level EV ignores concurrency/correlation.
+
+### 9c. Audits (double-check findings)
+
+1. **Routine-classification lookahead (inherited)**: full-history classification flags
+   26.6% of buys routine vs 17.5% causal (9.06% disagreement). Causal re-run of the
+   FULL universe: S4 = win 59.7%, mean +3.13%, PF 1.54 vs inherited 60.2%/+3.2%/1.55 —
+   **edge unchanged; the lookahead was not carrying it.** (causal_check.py)
+2. **Trade-log convention**: rows are attached to the ENTRY row; `date` = entry day,
+   signal day = prior trading day. Entry = next open after signal (spot-checked vs
+   price cache, returns reconcile to the cent). No same-day-fill lookahead.
+3. **Options sim RV window**: initially included the entry day's close (unknown at
+   entry open); fixed to end at the signal day. Verdict unchanged.
+4. **Coverage**: days-to-cover present on 98.9% of signal days (NaN passes filter);
+   dollar volume 100%.
+5. **Dispersion**: S4 entries per year 176/260/294/134/170 (2021-2025) — no
+   single-year dominance. Anomaly cap (500%) never bound (max trade +166%).
+6. **Delist/halt exposure**: ~23% of sampled price caches end before 2025-06
+   (delisted/halted/derivative names); backtester exits them at the last bar —
+   realistic for delistings, mildly distorting for stale caches. The mcap band
+   (pending) will trim the worst.
+7. **10b5-1 flag sparsity**: only 0.2% of cached buys carry the flag — the exclusion
+   layer is nearly inert; kept as free insurance, not a real filter on this feed.
