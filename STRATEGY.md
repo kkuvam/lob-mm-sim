@@ -1,0 +1,176 @@
+# Cluster Insider-Buy Turnaround Options Strategy — Research Notes
+
+**Thesis:** Find small/mid-cap companies that are (a) statistically cheap or distressed,
+(b) showing *clustered open-market insider buying*, and (c) positioned for a plausible
+turnaround. Take the upside through **options only — zero stock exposure**. Options turn a
+slow-burn, high-variance thesis into a defined-risk, convex payoff.
+
+Status: research draft. Parameters pending owner input (see §7).
+
+---
+
+## 1. Why clustered insider buying is the core signal
+
+- Insiders as a class earn abnormal returns from *purchases* (Seyhun 1986/1991;
+  Lakonishok & Lee 2001 meta-analysis). Buys are more informative than sells: selling has
+  many innocent explanations (diversification, taxes, liquidity, 10b5-1 plans), while
+  open-market buying is a concentrated expression of confidence — insiders are deploying
+  their own money at the price the market is offering.
+- **Clusters amplify the signal.** One insider buying is noise; the CEO + CFO + two
+  directors buying within days of each other is coordinated. Multiple people with
+  different information sources converging on "this is undervalued" is much harder to
+  explain by luck. Practitioner tools (OpenInsider, WhaleWisdom) and academic work on
+  insider *trade patterns* both support clusters as a stronger variant than single buys.
+- **Small/mid caps are where it works best.** Low analyst and institutional coverage →
+  insider information advantage is largest, mispricing is more persistent, and forced
+  sellers (index deletions, margin calls, fund redemptions) can push prices below fair
+  value temporarily — exactly the setup insiders buy into.
+- **Buying into distress is the strongest variant.** Cluster buys that occur after a
+  major drawdown, with high short interest or bad news behind the stock, historically
+  have the best follow-through — insiders are buying what the market is panic-selling.
+- **Caveats / failure modes:**
+  - 10b5-1 pre-scheduled purchases are a weak signal (filter or down-weight via Form 4
+    footnotes).
+  - Option exercises/grants (transaction codes A, M, S to company) are NOT buys — only
+    open-market purchases (code P) count.
+  - Dollar-weight the signal: $10k buys by three directors ≠ $2M+ cluster.
+  - Clusters can precede *more* decline (falling knife). Hence the balance-sheet survival
+    screen (§3) and strict position sizing (§4).
+  - The edge should be **validated on our own data**: EDGAR has Form 4s going back
+    decades, free. A backtest module is planned (§6).
+
+## 2. Universe definition (small/mid-cap deep value)
+
+- Market cap band: ~$300M–$10B (configurable; owner to confirm split between "small"
+  and "mid").
+- Price ≥ ~$3 (below that, options are usually absent or untradeable).
+- Listed ≥ 1 year (skip IPO noise), average daily dollar volume floor for the underlying
+  stock (options liquidity correlates with it).
+- Initially exclude: financials & REITs (ratio sets differ), possibly pre-revenue
+  biotech (binary, though they are cluster-buy rich — owner call).
+- Optional overlays: short interest % of float (squeeze fuel), 52-week drawdown depth
+  (distress context), index deletions in last 12 months (forced-selling context).
+
+## 3. Fundamental screen — deep value + survival + inflection
+
+Three lenses, all computable from SEC EDGAR XBRL (`companyfacts`) — free, authoritative:
+
+**A. Value (is it cheap?)**
+- EV/EBIT, EV/Revenue (for unprofitable names), P/B, P/S, FCF yield, earnings yield.
+- Compare against the company's own 5–10y history and sector, not just absolute levels.
+
+**B. Survival (can it survive the turnaround?)** — critical for this strategy
+- Net debt / EBITDA, interest coverage (EBIT / interest expense), current ratio.
+- Altman Z-score (distress gauge; <1.8 = distress zone — acceptable *only* with a
+  catalyst + insider cluster + runway).
+- Cash runway: cash / (quarterly FCF burn); debt maturity wall: next-12mo maturities
+  vs. cash + availability.
+- Going-concern language: EDGAR full-text search on 10-K/10-Q ("going concern",
+  "substantial doubt").
+
+**C. Inflection (is the turnaround starting?)**
+- Piotroski F-score components (profitability, leverage, efficiency trends).
+- Margin trajectory: gross/operating margin trough → stabilization → expansion
+  (QoQ/YoY second derivative).
+- Revenue decline decelerating; working-capital normalization.
+- Share count trend: SBC/dilution rate — avoid dilution machines and death-spiral
+  converts; rising insider ownership % = alignment.
+
+**D. Catalyst taxonomy (the "massive" gain trigger)**
+- New management / board refresh; debt restructuring or refinancing completed;
+  asset sale / spin-off; industry cycle bottoming (commodity prices, destocking cycles);
+  cost-cut programs; regulatory relief; buyback initiation; high short interest +
+  cluster buy = squeeze fuel.
+- Source: earnings call/8-K via EDGAR FTS + news feed.
+
+**Value-trap guards (reject criteria):**
+- Secularly declining industry with no inflection evidence.
+- Persistent negative FCF with no visible path to breakeven.
+- Dilution machine (share count +20%/yr), repeated guidance misses, auditor going
+  concern *without* offsetting cluster buys/catalysts.
+
+## 4. The options leg — pure options, no stock
+
+Turnarounds are slow; short-dated OTM calls are lottery tickets that decay. Structures,
+best-fit first:
+
+1. **Long-dated calls (LEAPS-style, ~6–18 mo DTE), delta ≈ 0.40–0.60, ATM to slightly
+   ITM.** Primary vehicle. Enough time for the thesis to play out; convexity preserved;
+   max loss = premium.
+2. **Debit call spreads.** Use when IV rank is elevated (post-dump IV is often rich) or
+   to hard-cap budget. Wide strikes to avoid capping the "massive" case. Caps upside —
+   a trade-off against the thesis.
+3. **PMCC (poor man's covered call):** long deep-ITM LEAPS + short short-dated OTM
+   calls to finance carry. Cheap holding cost. ⚠️ Early assignment risk on the short
+   call can create stock exposure — manage by keeping shorts well OTM and closing before
+   expiry. Flag for owner: conflicts with "no stock" rule if assigned.
+4. **Risk reversal (long call / short put):** near-zero-cost synthetic long. ⚠️ Short
+   put = obligation to buy stock on assignment — same conflict; only consider if owner
+   accepts assignment-as-entry.
+
+**Avoid:** naked/short puts as a core expression (stock obligation), short-dated OTM
+calls as core (theta burn), illiquid strikes.
+
+**Execution rules for small/mid-cap options (thin markets):**
+- Liquidity filter per strike: min open interest (e.g. ≥ 100–500), max bid/ask spread
+  (e.g. ≤ 8–10% of mid). Limit orders at/near mid, staggered entries.
+- Check IV rank vs. the stock's own history before paying premium.
+- Timing: avoid buying premium right before a binary event unless the event *is* the
+  thesis; cluster-buy entries often precede earnings — decide explicitly.
+- Sizing: assume any single position can go to zero. Cap per-name risk (e.g. 1–3% of
+  book). Cluster buys in the same industry are correlated — treat as one basket.
+
+**Exits:**
+- Profit: scale out at 2–3x premium, or trail; hard time-stop (~9–12 months or a
+  thesis deadline date).
+- Thesis-stop: new *open-market insider selling cluster* (non-10b5-1), dilutive raise,
+  covenant trouble, catalyst fails to appear.
+- The same Form 4 feed that generates entries generates exits — monitor continuously.
+
+## 5. Data sources (verified 2026-12-24)
+
+| Source | Provides | Status |
+|---|---|---|
+| **MASSIVE_API_KEY** (Massive, formerly Polygon.io) | ticker reference (mkt cap, shares out, SIC), daily bars (~2y depth), options **contract reference** (strikes/expiries), news, dividends | ✅ key works |
+| Same key | snapshots (stock+options), options quotes/aggregates, fundamentals endpoints | ❌ not entitled on this tier |
+| **yfinance** (installed in `.venv`) | options chains: bid/ask/IV/OI per strike | ✅ works; data can be stale/wide — verify before trading |
+| **SEC EDGAR** (free, no key) | Form 4 insider transactions, XBRL companyfacts (fundamentals), full-text search (going concern, 8-Ks), filing indices | ✅ verified reachable |
+
+Upgrade path: a paid Massive tier unlocks options market data + deeper history when the
+strategy earns it.
+
+## 6. Pipeline architecture
+
+```
+quant/
+  .env                  # MASSIVE_API_KEY (gitignored)
+  config.yaml           # universe filters, cluster rules, score weights, risk limits
+  src/
+    universe.py         # Massive tickers -> filtered small/mid-cap universe w/ options
+    insiders.py         # EDGAR Form 4 -> open-market buys, cluster detection, ownership %
+    fundamentals.py     # EDGAR XBRL -> value ratios, Z-score, F-score, leverage, runway
+    catalysts.py        # news + 8-K/FTS -> catalyst tags
+    score.py            # composite scoring + ranking -> shortlist
+    options.py          # chains (yfinance), liquidity filter, structure recommendation
+    report.py           # per-name deep-dive markdown report (the "indepth read")
+    backtest.py         # later: historical cluster-buy edge validation on Form 4s
+  reports/              # generated deep-dive reports
+```
+
+Flow: universe → cluster screen → value/survival/inflection screen → scored shortlist →
+per-name deep-dive report → options structure + entry plan.
+
+## 7. Open questions (owner input needed)
+
+1. Market-cap band: $300M–$2B, $2B–$10B, or both?
+2. Cluster definition: ≥2 or ≥3 distinct insiders? Window: 30/60/90 days? Minimum
+   aggregate dollar amount?
+3. Down-weight or exclude 10b5-1 scheduled buys? (recommendation: down-weight)
+4. Exclude financials/REITs? Pre-revenue biotech in or out?
+5. Capital per trade, max book risk, and preferred structure (LEAPS calls / spreads /
+   PMCC)?
+6. Max DTE and target holding period?
+7. Automation level: weekly scan → shortlist → human picks, or fully automated
+   (paper-trade) recommendations?
+8. Backtest the edge first (10+ yrs of Form 4 history, free), or go straight to a live
+   screen?
