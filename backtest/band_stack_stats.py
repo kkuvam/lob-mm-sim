@@ -34,6 +34,8 @@ OUT_JSON = ROOT / "results" / "sweep" / "stack_stats.json"
 MCAP_MIN, MCAP_MAX = 300e6, 2e9
 SAT_MCAP_MAX = 300e6   # satellite track: market cap below this
 SAT_DV_FLOOR = 1e6     # satellite track: >= $1M/day 20d avg dollar volume
+SMA_DEV_CAP = 2.0      # stack cap: close <= 3x the 200-day SMA (runup gate;
+                       # validated 2026-12-25 — band stats improve, unband flat)
 BUCKETS = [
     ("<300M", None, MCAP_MIN),
     ("300M-1B", MCAP_MIN, 1e9),
@@ -50,6 +52,7 @@ def stack_mask(df: pd.DataFrame) -> pd.Series:
         & df["hc_exec_any"]
         & (df["hc_nf25"] >= 3)
         & df["hc_t200"]
+        & (df["sma200_dist_pct"] <= SMA_DEV_CAP)
     )
 
 

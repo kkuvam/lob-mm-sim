@@ -1,19 +1,18 @@
 # High-Conviction Cluster Feed — SATELLITE track — signals through 2025-12-31
 
-**Stack (w90+t200, SATELLITE track):** same core stack as the band feed, **market cap at signal < $0.3B AND 20d avg dollar volume >= $1M/day** (liquidity floor; warrants and dead micro-caps fail it). The sub-$300M bucket is the strongest in the grid (mean +8.3%, PF 2.83 pre-floor) but option chains are thin — manual gates below are MANDATORY here. Window: last 90 days of cached data.
+**Stack (w90+t200+devcap, SATELLITE track):** same core stack as the band feed, **market cap at signal < $0.3B AND 20d avg dollar volume >= $1M/day** (liquidity floor; warrants and dead micro-caps fail it). The sub-$300M bucket is the strongest in the grid (mean +8.3%, PF 2.83 pre-floor) but option chains are thin — manual gates below are MANDATORY here. Window: last 90 days of cached data.
 
-Track performance (60d holds, 2021-2025): n=50, win 64.0%, mean +8.31%, 28% of trades >+20% in 60d, PF 3.67
+Track performance (60d holds, 2021-2025): n=44, win 59.1%, mean +5.69%, 20% of trades >+20% in 60d, PF 2.61
 
-Options sim on satellite trades (60d holds, IV=1.25xRV20, constant-IV marking): opt mean +12.6%, win 58%, 2% double, 2% lose >80% of premium, EV +12.6c/$. Verdict: viable.
+Options sim on satellite trades (60d holds, IV=1.25xRV20, constant-IV marking): opt mean +6.6%, win 52%, 2% double, 2% lose >80% of premium, EV +6.6c/$. Verdict: viable.
 
-**3 names pass** (2 non-common-stock duplicates dropped: MBINN→MBIN, STRC→MSTR). 42 stack names fail the track filter (see appendix).
+**2 names pass** (2 non-common-stock duplicates dropped: MBINN→MBIN, STRC→MSTR). 42 stack names fail the track filter (see appendix).
 Sorted by plan-free cluster value. Forward returns are raw close-to-close, observable only where cached history extends past the signal (— = unresolved).
 
-## Top 3 by cluster conviction
+## Top 2 by cluster conviction
 
 | Ticker | Mkt cap | 20d $Vol | Last signal | Buyers (plan-free) | Cluster $ (plan-free) | Exec titles | Top buyer | Close | vs SMA200 | DTC | Fwd 30/60/90d |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| RLMD | $0.28B | $4.8M | 2025-11-13 | 4 (4) | $2,196,700 | Chief Executive Officer; Chief Financial Officer | Chief Financial Officer $1,100,000 on 2025-11-06 | $3.88 | +324.0% | 3.1 | +15%/—/— |
 | SPWH | $0.11B | $1.5M | 2025-10-14 | 3 (3) | $509,441 | President And Ceo | insider $201,000 on 2025-06-06 | $2.84 | +17.5% | 2.1 | -27%/—/— |
 | FOSL | $0.21B | $2.1M | 2025-12-31 | 6 (6) | $456,874 | Cfo | insider $102,065 on 2025-11-24 | $3.76 | +78.2% | 11.9 | —/—/— |
 

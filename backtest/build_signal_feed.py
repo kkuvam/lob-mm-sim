@@ -41,6 +41,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "clustered_insider_engine"))
 sys.path.insert(0, str(ROOT))
 
+from backtest.band_stack_stats import SMA_DEV_CAP  # noqa: E402
 from backtest.marketcap import SharesOutstandingStore, common_stock_filter, load_ticker_cik_map  # noqa: E402
 from backtest.run_high_conviction_backtest import (  # noqa: E402
     CONFIG,
@@ -70,6 +71,7 @@ def stack_mask(df: pd.DataFrame) -> pd.Series:
         & df["hc_exec_any"]
         & (df["hc_nf25"] >= 3)
         & df["hc_t200"]
+        & (df["sma200_dist_pct"] <= SMA_DEV_CAP)
     )
 
 
@@ -281,15 +283,16 @@ def build_feed(track: str, window_days: int = 90, top_n: int = 25) -> Path:
     stats_line = load_stats_line(track)
     if track == "band":
         stack_desc = (
-            "**Stack (w90+t200, band track):** >=3 distinct non-10b5-1 insiders in "
+            "**Stack (w90+t200+devcap, band track):** >=3 distinct non-10b5-1 insiders in "
             "90 trading days (~126 cal days) | plan-free cluster >= $100k | top-exec title "
-            "(CEO/CFO/President) | >=3 buyers each >= $25k | close > 200-day SMA | "
+            "(CEO/CFO/President) | >=3 buyers each >= $25k | close > 200-day SMA, deviation "
+            "<= +200% (runup gate) | "
             "**market cap at signal in $0.3B-$2.0B**. Window: last "
             f"{window_days} days of cached data."
         )
     else:
         stack_desc = (
-            "**Stack (w90+t200, SATELLITE track):** same core stack as the band feed, "
+            "**Stack (w90+t200+devcap, SATELLITE track):** same core stack as the band feed, "
             "**market cap at signal < $0.3B AND 20d avg dollar volume >= $1M/day** "
             "(liquidity floor; warrants and dead micro-caps fail it). The sub-$300M "
             "bucket is the strongest in the grid (mean +8.3%, PF 2.83 pre-floor) but "

@@ -389,3 +389,31 @@ on that one; manual review should weigh it.
   they sit in the unknown-mcap bucket (n=199, win 60.3%, mean +4.28% — reported
   in §10b) and in the feed appendices. Fallback if ever needed: manual 10-K
   cover-page share counts for the handful that matter.
+
+### 10h. SMA200 deviation cap (owner-approved 2026-12-25)
+RLMD (+324% over SMA200) exposed the gap: the t200 gate passes on completed
+runups, not just stabilization. Cap added to the shared stack mask:
+**close <= 3x the 200-day SMA (deviation <= +200%)**. Both feeds inherit it.
+
+Validation (60d holds, stack deviation distribution: p50 +11%, p90 +49%,
+p99 +141%, max +388% — the cap only touches the extreme tail):
+
+| cap | unband μ/PF | band μ/PF | satellite μ/PF |
+|---|---|---|---|
+| none | +4.74% / 2.10 | +3.92% / 1.84 | +8.31% / 3.67 |
+| +300% | +4.71% / 2.08 | +3.82% / 1.80 | +7.79% / 3.40 |
+| +250% | +4.74% / 2.09 | +3.87% / 1.82 | +7.95% / 3.40 |
+| **+200%** | +4.54% / 2.04 | **+3.99% / 1.86** | +5.69% / 2.61 |
+| +150% | +4.53% / 2.05 | +3.37% / 1.73 | +8.79% / 3.79 |
+| +100% | +3.93% / 1.92 | +3.12% / 1.68 | +4.08% / 2.32 |
+
+Chosen **+200%**: band (main track, n=164) improves, unband flat, principled
+round number. Satellite non-monotonicity (+150% > +200%) is small-sample noise
+(n≈44); accepted the satellite cost honestly: the 6 dropped satellite trades
+averaged +27.5% stock — momentum continuation on runups, a different thesis
+than deep-value turnaround. Satellite options EV fell +12.6 → +6.6c/$ (60d,
+k=1.25); band rose +9.2 → +9.5c/$ (book +$95/trade).
+
+Feeds after cap: band 17 names (unchanged — no band name exceeded +200%);
+satellite 2 names (SPWH, FOSL; RLMD dropped). sma200_dist_pct column now lives
+in results/sweep/combined_w90.parquet (backtest/add_sma_dev.py, idempotent).
