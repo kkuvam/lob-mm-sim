@@ -17,6 +17,10 @@ Conventions:
   - Output is strictly sorted by ts_ns (stable: input order breaks ties).
 
 Accepted inputs (each flag repeatable):
+  --recorder-parquet
+           Parquet tables from the lob_mm_sim recorder (data/parquet/):
+           btcusdt_depth_*.parquet and/or btcusdt_trades_*.parquet.
+           Needs pyarrow only.
   --jsonl  recorder JSONL from lob_mm_sim/recorder/record_btcusdt.py
            (streams: btcusdt@depth@100ms diffs, btcusdt@aggTrade,
             rest_snapshot rows).
@@ -25,7 +29,7 @@ Accepted inputs (each flag repeatable):
   --book   L2 book delta CSV/Parquet with columns resembling
            timestamp, side (bid/ask|0/1|buy/sell), price, qty (0 = remove).
 
-Parquet support requires pandas + pyarrow in the environment.
+Generic Parquet (--trades/--book) requires pandas + pyarrow.
 
 Examples:
   python3 scripts/prep_data.py \
@@ -70,12 +74,20 @@ def to_ns(v) -> int:
       ms  ~ 1.8e12  (< 1e14)
       us  ~ 1.8e15  (< 1e17)
       ns  ~ 1.8e18
+    Integer inputs take an exact integer path (float64 cannot represent
+    ns-scale epoch values exactly: ~64ns of drift).
     """
+    if isinstance(v, int):
+        if v < 10**14:
+            return v * 10**6
+        if v < 10**17:
+            return v * 10**3
+        return v
     v = float(v)
     if v < 1e14:
-        return int(v * 1e6)
+        return int(round(v)) * 10**6
     if v < 1e17:
-        return int(v * 1e3)
+        return int(round(v)) * 10**3
     return int(v)
 
 
@@ -283,6 +295,43 @@ def read_jsonl(path: Path, col: Collector):
           f"{n_snap} snapshots")
 
 
+def read_recorder_parquet(path: Path, col: Collector):
+    """Recorder Parquet tables from lob_mm_sim recorder (data/parquet/).
+
+    Depth files: ts_ns, recv_ms, source (diff|snapshot), side, price, qty.
+    Trade files: ts_ns, recv_ms, price, qty, is_buyer_maker, aggressor_side.
+    """
+    try:
+        import pyarrow.parquet as pq
+    except ImportError:
+        raise SystemExit(
+            f"parquet input needs pyarrow: pip install pyarrow (file: {path})")
+    d = pq.read_table(path).to_pydict()
+    names = list(d.keys())
+    n_rows = len(d["ts_ns"])
+    if "source" in names:  # depth table
+        n = 0
+        last_snapshot_ts = None
+        for i in range(n_rows):
+            ts = d["ts_ns"][i]
+            if d["source"][i] == "snapshot":
+                if ts != last_snapshot_ts:
+                    col.add_clear(ts)
+                    last_snapshot_ts = ts
+            col.add_book(ts, d["side"][i], d["price"][i], d["qty"][i])
+            n += 1
+        print(f"  parquet-depth: {path.name}: {n} rows")
+    elif "aggressor_side" in names:  # trades table
+        n = 0
+        for i in range(n_rows):
+            col.add_trade(d["ts_ns"][i], d["aggressor_side"][i],
+                          d["price"][i], d["qty"][i])
+            n += 1
+        print(f"  parquet-trades: {path.name}: {n} rows")
+    else:
+        raise SystemExit(f"unrecognized recorder parquet schema: {names} ({path})")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -292,6 +341,9 @@ def main():
                     help="public trades CSV/zip/parquet file(s)")
     ap.add_argument("--book", action="append", default=[],
                     help="L2 book delta CSV/parquet file(s)")
+    ap.add_argument("--recorder-parquet", action="append", default=[],
+                    help="recorder parquet file(s) from lob_mm_sim "
+                         "data/parquet/ (depth and/or trades tables)")
     ap.add_argument("--tick-size", type=float, default=0.01,
                     help="USD per price tick (default 0.01, BTCUSDT)")
     ap.add_argument("--lot-size", type=float, default=1e-6,
@@ -300,15 +352,36 @@ def main():
                     help="output binary event file")
     args = ap.parse_args()
 
-    if not (args.jsonl or args.trades or args.book):
-        ap.error("need at least one of --jsonl / --trades / --book")
+    if not (args.jsonl or args.trades or args.book or args.recorder_parquet):
+        ap.error("need at least one of --jsonl / --trades / --book / "
+                 "--recorder-parquet")
 
     col = Collector(args.tick_size, args.lot_size)
-    for p in args.book:
+
+    def expand(paths):
+        # Allow glob patterns (quote them on the CLI so Python expands).
+        import glob as globmod
+        import os as osmod
+        out = []
+        for p in paths:
+            if globmod.has_magic(p):
+                matches = sorted(globmod.glob(p))
+                if not matches:
+                    raise SystemExit(f"no files match: {p}")
+                out.extend(matches)
+            else:
+                if not osmod.path.exists(p):
+                    raise SystemExit(f"file not found: {p}")
+                out.append(p)
+        return out
+
+    for p in expand(args.book):
         read_book(Path(p), col)
-    for p in args.trades:
+    for p in expand(args.trades):
         read_trades(Path(p), col)
-    for p in args.jsonl:
+    for p in expand(args.recorder_parquet):
+        read_recorder_parquet(Path(p), col)
+    for p in expand(args.jsonl):
         read_jsonl(Path(p), col)
     if not col.events:
         raise SystemExit("no events produced")

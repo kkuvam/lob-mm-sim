@@ -19,14 +19,30 @@ ctest --test-dir build                      # or ./build/lobmm_tests
 ## Data prep
 
 ```bash
-# From the live recorder (lob_mm_sim/recorder/record_btcusdt.py):
-python3 scripts/prep_data.py --jsonl ../lob_mm_sim/data/ws/btcusdt_*.jsonl \
+# From the live recorder's Parquet output (preferred; quote the globs):
+python3 scripts/prep_data.py \
+    --recorder-parquet '../lob_mm_sim/data/parquet/btcusdt_depth_*.parquet' \
+    --recorder-parquet '../lob_mm_sim/data/parquet/btcusdt_trades_*.parquet' \
+    --out build/events.bin
+
+# Or from raw recorder JSONL:
+python3 scripts/prep_data.py --jsonl '../lob_mm_sim/data/ws/btcusdt_*.jsonl' \
     --out build/events.bin
 
 # From Binance-style CSVs (trades + book deltas):
 python3 scripts/prep_data.py --trades BTCUSDT-aggTrades-2024-01.zip \
     --book book_deltas.csv --out build/events.bin
 ```
+
+The recorder (`../lob_mm_sim/recorder/record_btcusdt.py`) stores data as
+hourly Parquet tables in `../lob_mm_sim/data/parquet/` (zstd-compressed,
+~10x smaller than the raw JSONL log it converts from; the in-progress hour
+is checkpointed every 60s). Schemas:
+
+- `btcusdt_depth_<hour>.parquet`: `ts_ns, recv_ms, source (diff|snapshot),
+  side (0 bid / 1 ask), price, qty`
+- `btcusdt_trades_<hour>.parquet`: `ts_ns, recv_ms, price, qty,
+  is_buyer_maker, aggressor_side (0 buy taker / 1 sell)`
 
 Binary event format (26 bytes, LE, Python `struct "<qbbqq"`):
 `ts_ns i64 | type u8 (0=book, 1=trade) | side u8 (0=bid/buy, 1=ask/sell) |
@@ -134,5 +150,6 @@ fees). Sweeps add `bench_sweep.json` + per-latency output dirs.
   average `mid_plus_Xs - fill_price` signed by side.
 - Queue model: `--queue-mode optimistic` vs `conservative` changes how
   aggressively fills are assumed when others cancel.
-- More data: the recorder in `../lob_mm_sim/recorder/` keeps appending to
-  `../lob_mm_sim/data/ws/*.jsonl`; re-run prep_data.py over the glob.
+- More data: the recorder in `../lob_mm_sim/recorder/` keeps appending
+  hourly Parquet tables to `../lob_mm_sim/data/parquet/`; re-run
+  prep_data.py over the glob (`--recorder-parquet`).
