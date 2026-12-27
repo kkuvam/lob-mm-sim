@@ -1,0 +1,6 @@
+# Build artifacts
+target/
+
+# Recorded market data (reproducible via recorder/; grows ~46 MB/h)
+data/
+recorder.log

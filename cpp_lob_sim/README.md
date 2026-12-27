@@ -1,0 +1,138 @@
+# cpp_lob_sim — BTCUSDT L2 Order Book & Market-Making Simulator
+
+Minimal, deterministic, latency-aware C++20 simulator. Two-stage pipeline:
+
+1. **`scripts/prep_data.py`** — converts raw BTCUSDT L2 depth snapshots/deltas
+   and public trade files (CSV/zip/Parquet, or the JSONL from
+   `../lob_mm_sim/recorder/`) into one timestamp-sorted flat binary event file.
+2. **`src/`** — C++ replay engine: `OrderBook` → latency-aware `ExchangeSim`
+   → `Strategy` → `MetricsLogger`.
+
+## Build & test
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release   # -O3 -march=native
+cmake --build build -j
+ctest --test-dir build                      # or ./build/lobmm_tests
+```
+
+## Data prep
+
+```bash
+# From the live recorder (lob_mm_sim/recorder/record_btcusdt.py):
+python3 scripts/prep_data.py --jsonl ../lob_mm_sim/data/ws/btcusdt_*.jsonl \
+    --out build/events.bin
+
+# From Binance-style CSVs (trades + book deltas):
+python3 scripts/prep_data.py --trades BTCUSDT-aggTrades-2024-01.zip \
+    --book book_deltas.csv --out build/events.bin
+```
+
+Binary event format (26 bytes, LE, Python `struct "<qbbqq"`):
+`ts_ns i64 | type u8 (0=book, 1=trade) | side u8 (0=bid/buy, 1=ask/sell) |
+price_tick i64 | qty_lot i64`. Book delta with `qty_lot == 0` removes the
+level; `price_tick == INT64_MIN` clears the book (emitted before snapshots).
+Trade `side` = aggressor side. Prices in ticks (default $0.01), qty in lots
+(default 1e-6 BTC). Fixed-point throughout; `double` only in strategy math
+and log output.
+
+## Run
+
+```bash
+# Single run (SymmetricQuoter baseline):
+./build/lobmm_sim --events build/events.bin --order-latency-ns 100000 \
+    --fee-bps -2 --half-spread-ticks 2 --out-dir out
+
+# Avellaneda-Stoikov:
+./build/lobmm_sim --events build/events.bin --strategy av \
+    --as-gamma 0.001 --as-horizon-s 600 --fee-bps -2 --half-spread-ticks 2
+
+# ToxicityAwareAS (AS + OBI skew + trade-flow defense):
+./build/lobmm_sim --events build/events.bin --strategy tox-as \
+    --tox-obi-alpha 0.5 --tox-tfi-window-ms 30000 --tox-tfi-pull 0.8 \
+    --fee-bps -2 --half-spread-ticks 2
+
+# Latency sweep 10us .. 10ms (any strategy):
+./build/lobmm_sim --events build/events.bin \
+    --latency-sweep 10000,100000,1000000,10000000 --out-dir out
+```
+
+Key flags: `--strategy symmetric|av`, `--order-latency-ns`,
+`--queue-mode conservative|optimistic`, `--half-spread-ticks`,
+`--order-size-lots`, `--max-inventory-lots`, `--fee-bps` (negative = rebate),
+`--tick-size`, `--lot-size`, `--out-dir`.
+
+Avellaneda-Stoikov flags (also apply to `tox-as`): `--as-gamma` (risk
+aversion, default 0.001), `--as-horizon-s` (terminal time from first event,
+default 60), `--as-sigma-fallback` (USD/√s before the estimator warms up,
+default 5), `--as-sigma-interval-ms` / `--as-sigma-window` (mid sampling for
+σ, 1000ms / 60 diffs). Pricing: `r = fair − q·γ·σ²·(T−t)`, spread = base
+floor + `γ·σ²·(T−t)`; the paper's `2/γ` term is omitted (it explodes at
+small γ).
+
+ToxicityAwareAS flags: `--tox-obi-alpha` (fair-value shift per unit OBI,
+default 0.5; `fair_mid = mid + α·obi(levels)·spread`), `--tox-obi-levels`
+(default 5), `--tox-tfi-window-ms` (rolling trade-flow window, default
+5000), `--tox-spread-scale` (half-spread × (1 + scale·|TFI|), default 1.0),
+`--tox-tfi-pull` (|TFI| threshold for one-sided pull, default 0.5). TFI =
+(buy−sell)/(buy+sell) over aggressor volume in the window. Note: on low
+trade-rate data the default 5s window makes |TFI| noisy — longer windows
+(30–60s) and higher pull thresholds (0.8+) trade fill count for protection.
+
+Outputs: `trades.csv` (fills with markouts at +100ms/+1s/+5s/+30s for
+adverse-selection analysis), `bench.json` (events, wall time, throughput,
+latency median/p99, fills, realized PnL, inventory variance, MTM PnL net of
+fees). Sweeps add `bench_sweep.json` + per-latency output dirs.
+
+## Architecture
+
+- `src/event.h` — POD event + binary layout contract with prep_data.py
+- `src/order_book.{h,cpp}` — price-sorted contiguous vectors (no std::map on
+  the hot path); `best_bid/ask`, `mid`, `spread`, `obi(levels)`
+- `src/exchange_sim.{h,cpp}` — two clocks; orders/cancels activate at
+  `ts + order_latency_ns` (pending cancels do NOT protect resting orders);
+  conservative FIFO fill rule (`fill = max(0, q - queue_ahead)`,
+  `queue_ahead -= q`); Optimistic mode scales `queue_ahead` on non-trade
+  level decreases
+- `src/strategy.h` — `Strategy` interface (swap point for new strategies)
+- `src/symmetric_quoter.{h,cpp}` — baseline: 1 bid + 1 ask at mid ±
+  half-spread, fixed size, hard inventory cap
+- `src/avellaneda_stoikov.{h,cpp}` — reservation-price quoting with online
+  σ estimation from the replayed mid; same one-clip-per-side mechanics;
+  exposes protected pricing hooks (fair value, half-spread, side suppression)
+- `src/toxicity_aware_as.{h,cpp}` — AS + OBI fair-value skew + rolling TFI
+  (spread widening and one-sided quote pull); all mechanics inherited
+- `src/accounting.h` — integer ledger; exact identity
+  `gross_cash - fees == sum(fill_pnl)`
+- `src/metrics.{h,cpp}`, `src/replay.{h,cpp}`, `src/config.{h,cpp}`,
+  `src/main.cpp`
+
+## Tests (tests/test_main.cpp)
+
+1. No crossed book after every update (50k random deltas vs brute-force ref)
+2. Latency enforcement: cancel at `t` does not block a trade at `t + latency/2`
+3. Queue priority: trade < queue_ahead ⇒ zero fill, correct decrement;
+   trade > order size ⇒ fill capped at remaining
+4. Accounting conservation on a flat-inventory run
+5. Book basics (levels, trades, obi, clear)
+6. Optimistic queue-mode behavior
+7. Avellaneda-Stoikov: γ=0 symmetry, inventory skew direction, σ estimator
+   convergence on synthetic alternating-mid data
+8. ToxicityAwareAS: positive OBI shifts both quotes up vs baseline AS with
+   spread preserved; extreme ±TFI pulls only the exposed side (bid/ask stay
+   active); TFI normalization and window expiry
+
+## Experimenting
+
+- Strategy comparison on the same recorded data:
+  `--strategy symmetric|av|tox-as`, everything else equal.
+- Toxicity defense sensitivity: sweep `--tox-tfi-window-ms`,
+  `--tox-tfi-pull`, `--tox-spread-scale`; with pull > 1 and scale 0 the
+  strategy reduces to plain AS + OBI skew.
+- Latency sensitivity: `--latency-sweep 10000,...,10000000`.
+- Adverse selection: `trades.csv` markout columns (mid at fill vs +100ms…+30s);
+  average `mid_plus_Xs - fill_price` signed by side.
+- Queue model: `--queue-mode optimistic` vs `conservative` changes how
+  aggressively fills are assumed when others cancel.
+- More data: the recorder in `../lob_mm_sim/recorder/` keeps appending to
+  `../lob_mm_sim/data/ws/*.jsonl`; re-run prep_data.py over the glob.
