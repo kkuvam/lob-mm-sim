@@ -7,3 +7,6 @@ node_modules/
 # local caches + heavy artifacts
 data_cache/
 results/**/*.parquet
+
+# old-project progress/debug logs
+results/**/*.log

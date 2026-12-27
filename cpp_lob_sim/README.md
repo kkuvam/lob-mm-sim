@@ -1,22 +1,48 @@
 # cpp_lob_sim — BTCUSDT L2 Order Book & Market-Making Simulator
 
-Minimal, deterministic, latency-aware C++20 simulator. Two-stage pipeline:
+A minimal, deterministic, latency-aware market-microstructure simulator: it
+replays recorded Binance Spot BTCUSDT L2 depth deltas and public trades
+through a conservative-FIFO order book, letting market-making strategies
+react with configurable order latency. It exists to answer one question
+honestly — how much of a quoting strategy's PnL survives adverse selection
+once queue position and latency are accounted for — measured by markouts at
++100ms / +1s / +5s / +30s after every fill.
 
-1. **`scripts/prep_data.py`** — converts raw BTCUSDT L2 depth snapshots/deltas
-   and public trade files (CSV/zip/Parquet, or the JSONL from
-   `../lob_mm_sim/recorder/`) into one timestamp-sorted flat binary event file.
-2. **`src/`** — C++ replay engine: `OrderBook` → latency-aware `ExchangeSim`
-   → `Strategy` → `MetricsLogger`.
+## At a glance
 
-## Build & test
+| | |
+|---|---|
+| **Dataset** | Binance Spot BTCUSDT, live-recorded (WS `depth@100ms` + `aggTrade`, REST depth-1000 snapshot every 300 s). Current sample: 43 min → **635,500 events** (613,225 book-level updates, 22,275 public trades; ~8.6 trades/s) |
+| **Event format** | 26-byte packed POD, little-endian (`<qbbqq`): `ts_ns i64 \| type u8 \| side u8 \| price_tick i64 \| qty_lot i64`; fixed-point ($0.01 tick, 1e-6 BTC lot); strictly sorted by `ts_ns` |
+| **Engine** | C++20, `-O3 -march=native`; price-sorted contiguous vectors (no `std::map` on the hot path), O(1) best bid/ask, O(log L) level lookup; latency-aware exchange sim; conservative FIFO fill model (Optimistic toggle) |
+| **Performance** | **5.82M events/s** replay (~23,600× real-time); per-event engine processing **median 83 ns / p99 500 ns** |
+| **Strategies** | SymmetricQuoter baseline → Avellaneda-Stoikov → ToxicityAwareAS (OBI skew + trade-flow toxicity defense); CLI latency sweep 10 µs – 10 ms |
+| **Tests** | 8 unit tests: book invariants vs brute force, latency enforcement, queue priority, accounting conservation, strategy behavior |
+
+## Quickstart (3 commands, from a fresh clone)
+
+Requires: C++20 compiler, CMake, Python ≥ 3.9 with `pyarrow`, `pandas`,
+`matplotlib`.
 
 ```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Release   # -O3 -march=native
-cmake --build build -j
-ctest --test-dir build                      # or ./build/lobmm_tests
+# 1) Build + run the test suite (Release)
+cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && ctest --test-dir build
+
+# 2) Record live BTCUSDT data (~30–60 min; Ctrl-C when done)
+python3 ../lob_mm_sim/recorder/record_btcusdt.py
+
+# 3) Convert recorded Parquet → binary events, regenerate charts + summary table
+python3 scripts/prep_data.py \
+    --recorder-parquet '../lob_mm_sim/data/parquet/btcusdt_depth_*.parquet' \
+    --recorder-parquet '../lob_mm_sim/data/parquet/btcusdt_trades_*.parquet' \
+    --out build/events.bin && \
+python3 scripts/analyze_results.py --events build/events.bin
 ```
 
 ## Data prep
+
+`scripts/prep_data.py` converts raw feeds into one timestamp-sorted flat
+binary event file. Accepted inputs (each flag repeatable, globs supported):
 
 ```bash
 # From the live recorder's Parquet output (preferred; quote the globs):
@@ -36,8 +62,8 @@ python3 scripts/prep_data.py --trades BTCUSDT-aggTrades-2024-01.zip \
 
 The recorder (`../lob_mm_sim/recorder/record_btcusdt.py`) stores data as
 hourly Parquet tables in `../lob_mm_sim/data/parquet/` (zstd-compressed,
-~10x smaller than the raw JSONL log it converts from; the in-progress hour
-is checkpointed every 60s). Schemas:
+~10× smaller than the raw JSONL log it converts from; the in-progress hour
+is checkpointed every 60 s). Schemas:
 
 - `btcusdt_depth_<hour>.parquet`: `ts_ns, recv_ms, source (diff|snapshot),
   side (0 bid / 1 ask), price, qty`
@@ -73,16 +99,17 @@ and log output.
     --latency-sweep 10000,100000,1000000,10000000 --out-dir out
 ```
 
-Key flags: `--strategy symmetric|av`, `--order-latency-ns`,
-`--queue-mode conservative|optimistic`, `--half-spread-ticks`,
-`--order-size-lots`, `--max-inventory-lots`, `--fee-bps` (negative = rebate),
-`--tick-size`, `--lot-size`, `--out-dir`.
+Key flags: `--strategy symmetric|av|tox-as`, `--order-latency-ns` (default
+100 µs), `--queue-mode conservative|optimistic` (default conservative),
+`--half-spread-ticks` (default 5), `--order-size-lots` (default 1000 =
+0.001 BTC), `--max-inventory-lots` (default 50000 = 0.05 BTC), `--fee-bps`
+(negative = rebate, default 0), `--tick-size`, `--lot-size`, `--out-dir`.
 
 Avellaneda-Stoikov flags (also apply to `tox-as`): `--as-gamma` (risk
 aversion, default 0.001), `--as-horizon-s` (terminal time from first event,
 default 60), `--as-sigma-fallback` (USD/√s before the estimator warms up,
 default 5), `--as-sigma-interval-ms` / `--as-sigma-window` (mid sampling for
-σ, 1000ms / 60 diffs). Pricing: `r = fair − q·γ·σ²·(T−t)`, spread = base
+σ, 1000 ms / 60 diffs). Pricing: `r = fair − q·γ·σ²·(T−t)`, spread = base
 floor + `γ·σ²·(T−t)`; the paper's `2/γ` term is omitted (it explodes at
 small γ).
 
@@ -92,8 +119,8 @@ default 0.5; `fair_mid = mid + α·obi(levels)·spread`), `--tox-obi-levels`
 5000), `--tox-spread-scale` (half-spread × (1 + scale·|TFI|), default 1.0),
 `--tox-tfi-pull` (|TFI| threshold for one-sided pull, default 0.5). TFI =
 (buy−sell)/(buy+sell) over aggressor volume in the window. Note: on low
-trade-rate data the default 5s window makes |TFI| noisy — longer windows
-(30–60s) and higher pull thresholds (0.8+) trade fill count for protection.
+trade-rate data the default 5 s window makes |TFI| noisy — longer windows
+(30–60 s) and higher pull thresholds (0.8+) trade fill count for protection.
 
 Outputs: `trades.csv` (fills with markouts at +100ms/+1s/+5s/+30s for
 adverse-selection analysis), `bench.json` (events, wall time, throughput,
@@ -102,7 +129,7 @@ fees). Sweeps add `bench_sweep.json` + per-latency output dirs.
 
 ## Results
 
-Regenerate the charts and a paste-ready Markdown summary table with:
+Regenerate the charts and the summary table below with:
 
 ```bash
 python3 scripts/analyze_results.py --events build/events.bin
@@ -110,17 +137,27 @@ python3 scripts/analyze_results.py --events build/events.bin
 
 It re-runs `symmetric`, `av`, and `tox-as (30s, pull 0.8)` on the same event
 file plus a latency sweep (`--sweep-strategy av` by default), writes the PNGs
-below, and prints the summary table (`--no-rerun` to reuse `results/`).
+below, and prints a paste-ready Markdown table (`--no-rerun` to reuse
+`results/`). Current numbers — 635,500 events (43 min of BTCUSDT), common
+flags `--fee-bps -2 --half-spread-ticks 2 --order-latency-ns 100000`:
+
+| Strategy | Fills | Realized PnL | MTM net | Inv variance | Markout +100ms (bps) | Markout +1s (bps) |
+|---|---:|---:|---:|---:|---:|---:|
+| symmetric | 183 | $2,351.39 | $-4.87 | 2.632e+08 | -0.55 | -0.99 |
+| av | 178 | $2,366.56 | $-4.61 | 2.906e+08 | -0.47 | -0.79 |
+| tox-as (30s, pull 0.8) | 59 | $839.30 | $-1.45 | 3.858e+07 | -0.65 | -0.80 |
 
 ![Adverse-selection markout curves](docs/images/markout_curves.png)
 
 ![Latency sensitivity: MTM PnL, inventory variance, fills](docs/images/latency_sweep.png)
 
-Notes on the current sample (~27 min of recorded BTCUSDT): markouts are
-slightly negative (adverse selection) at all horizons; the latency sweep is
-flat below ~1 ms because Binance depth batches share one event timestamp —
-sub-millisecond latencies always resolve against the same next event. Denser
-trade data smooths this out.
+Reading the charts: markouts are negative (adverse selection) at every
+horizon for all three strategies — passive quoting on this feed gets picked
+off, and the toxicity defense buys inventory discipline (10× lower variance)
+at the cost of ~3× fewer fills. The latency sweep is flat below ~1 ms
+because Binance depth batches share one event timestamp — sub-millisecond
+latencies always resolve against the same next event; denser trade data
+smooths this out.
 
 ## Architecture
 
@@ -159,6 +196,27 @@ trade data smooths this out.
 8. ToxicityAwareAS: positive OBI shifts both quotes up vs baseline AS with
    spread preserved; extreme ±TFI pulls only the exposed side (bid/ask stay
    active); TFI normalization and window expiry
+
+## Known limitations & simplifications
+
+1. **L2 only; queue position is inferred.** The diff stream gives per-level
+   totals, not order IDs (no L3). Fills assume conservative FIFO position at
+   the price level (Optimistic mode available); which resting orders a trade
+   consumed is unknowable, so fill probability is an approximation.
+2. **No sequence-ID / gap handling.** Binance `U`/`u`/`lastUpdateId` are
+   recorded but not validated; dropped WebSocket messages leave the book
+   silently stale until the next ≤300 s snapshot resets it (`kClearBook`).
+3. **Exogenous replay, no self-impact.** Our quotes and fills never move the
+   recorded book. Fine for ~$50 clips; the simulator cannot study market
+   impact or our own footprint.
+4. **Fixed latency parameter & timestamp batching.** One order-latency value
+   (no jitter distribution); depth batches share one exchange timestamp, so
+   sub-ms latencies resolve identically; events are ordered by exchange ts
+   with observed-arrival tie-break. No network or clock-skew modeling.
+5. **Flat fee model.** A single maker bps parameter (rebate or cost); no
+   taker fee for our orders (we are always maker), no fee tiers. One clip
+   per side (partial fills cancel the remainder); markout horizons clamp to
+   the last observed mid when the recording ends.
 
 ## Experimenting
 
