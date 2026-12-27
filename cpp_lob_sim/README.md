@@ -12,10 +12,10 @@ once queue position and latency are accounted for — measured by markouts at
 
 | | |
 |---|---|
-| **Dataset** | Binance Spot BTCUSDT, live-recorded (WS `depth@100ms` + `aggTrade`, REST depth-1000 snapshot every 300 s). Current sample: 43 min → **635,500 events** (613,225 book-level updates, 22,275 public trades; ~8.6 trades/s) |
+| **Dataset** | Binance Spot BTCUSDT, live-recorded (WS `depth@100ms` + `aggTrade`, REST depth-1000 snapshot every 300 s). Current sample: 58 min → **938,754 events** (903,252 book-level updates, 35,502 public trades; ~10.2 trades/s) |
 | **Event format** | 26-byte packed POD, little-endian (`<qbbqq`): `ts_ns i64 \| type u8 \| side u8 \| price_tick i64 \| qty_lot i64`; fixed-point ($0.01 tick, 1e-6 BTC lot); strictly sorted by `ts_ns` |
 | **Engine** | C++20, `-O3 -march=native`; price-sorted contiguous vectors (no `std::map` on the hot path), O(1) best bid/ask, O(log L) level lookup; latency-aware exchange sim; conservative FIFO fill model (Optimistic toggle) |
-| **Performance** | **5.82M events/s** replay (~23,600× real-time); per-event engine processing **median 83 ns / p99 500 ns** |
+| **Performance** | **7.08M events/s** replay (~26,300× real-time); per-event engine processing **median 83 ns / p99 375 ns** |
 | **Strategies** | SymmetricQuoter baseline → Avellaneda-Stoikov → ToxicityAwareAS (OBI skew + trade-flow toxicity defense); CLI latency sweep 10 µs – 10 ms |
 | **Tests** | 8 unit tests: book invariants vs brute force, latency enforcement, queue priority, accounting conservation, strategy behavior |
 
@@ -138,14 +138,14 @@ python3 scripts/analyze_results.py --events build/events.bin
 It re-runs `symmetric`, `av`, and `tox-as (30s, pull 0.8)` on the same event
 file plus a latency sweep (`--sweep-strategy av` by default), writes the PNGs
 below, and prints a paste-ready Markdown table (`--no-rerun` to reuse
-`results/`). Current numbers — 635,500 events (43 min of BTCUSDT), common
+`results/`). Current numbers — 938,754 events (58 min of BTCUSDT), common
 flags `--fee-bps -2 --half-spread-ticks 2 --order-latency-ns 100000`:
 
 | Strategy | Fills | Realized PnL | MTM net | Inv variance | Markout +100ms (bps) | Markout +1s (bps) |
 |---|---:|---:|---:|---:|---:|---:|
-| symmetric | 183 | $2,351.39 | $-4.87 | 2.632e+08 | -0.55 | -0.99 |
-| av | 178 | $2,366.56 | $-4.61 | 2.906e+08 | -0.47 | -0.79 |
-| tox-as (30s, pull 0.8) | 59 | $839.30 | $-1.45 | 3.858e+07 | -0.65 | -0.80 |
+| symmetric | 200 | $2,416.96 | $-4.46 | 2.397e+08 | -0.58 | -1.02 |
+| av | 194 | $2,399.34 | $-4.19 | 2.833e+08 | -0.50 | -0.83 |
+| tox-as (30s, pull 0.8) | 77 | $1,019.19 | $-1.24 | 4.275e+07 | -0.68 | -0.97 |
 
 ![Adverse-selection markout curves](docs/images/markout_curves.png)
 

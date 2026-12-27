@@ -9,7 +9,7 @@ Binance Spot BTCUSDT** data: conservative-FIFO queue modeling, configurable
 order latency (10 µs – 10 ms sweeps), and adverse-selection markouts at
 +100ms/+1s/+5s/+30s per fill. Strategies: SymmetricQuoter baseline,
 Avellaneda-Stoikov, ToxicityAwareAS (OBI skew + trade-flow defense).
-Replays at ~5.8M events/s (median 83 ns / p99 500 ns per-event engine
+Replays at ~7.1M events/s (median 83 ns / p99 375 ns per-event engine
 processing); 8 unit tests.
 
 → **[cpp_lob_sim/README.md](cpp_lob_sim/README.md)** — full docs, quickstart,
