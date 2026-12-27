@@ -100,6 +100,28 @@ adverse-selection analysis), `bench.json` (events, wall time, throughput,
 latency median/p99, fills, realized PnL, inventory variance, MTM PnL net of
 fees). Sweeps add `bench_sweep.json` + per-latency output dirs.
 
+## Results
+
+Regenerate the charts and a paste-ready Markdown summary table with:
+
+```bash
+python3 scripts/analyze_results.py --events build/events.bin
+```
+
+It re-runs `symmetric`, `av`, and `tox-as (30s, pull 0.8)` on the same event
+file plus a latency sweep (`--sweep-strategy av` by default), writes the PNGs
+below, and prints the summary table (`--no-rerun` to reuse `results/`).
+
+![Adverse-selection markout curves](docs/images/markout_curves.png)
+
+![Latency sensitivity: MTM PnL, inventory variance, fills](docs/images/latency_sweep.png)
+
+Notes on the current sample (~27 min of recorded BTCUSDT): markouts are
+slightly negative (adverse selection) at all horizons; the latency sweep is
+flat below ~1 ms because Binance depth batches share one event timestamp —
+sub-millisecond latencies always resolve against the same next event. Denser
+trade data smooths this out.
+
 ## Architecture
 
 - `src/event.h` — POD event + binary layout contract with prep_data.py

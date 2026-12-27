@@ -1,5 +1,6 @@
 build/
 out/
 out_*/
+results/
 *.bin
 __pycache__/
