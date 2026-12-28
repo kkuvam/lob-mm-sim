@@ -22,7 +22,7 @@ once queue position and latency are accounted for — measured by markouts at
 ## Quickstart (from a fresh clone)
 
 Requires: C++20 compiler, Python ≥ 3.10. One-time environment setup from
-the repo root (creates the single `.venv/` — see `libs/CATALOG.md`):
+the repo root (creates the single `.venv/` — see `libs/requirements.txt`):
 
 ```bash
 uv venv .venv --python 3.12 && uv pip install --python .venv/bin/python -r libs/requirements.txt

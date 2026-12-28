@@ -1,8 +1,4 @@
-# quant
-
-Market-microstructure research workspace.
-
-## cpp_lob_sim — BTCUSDT L2 order book & market-making simulator (main project)
+# BTCUSDT L2 order book & market-making simulator
 
 Deterministic, latency-aware C++20 replay simulator driven by **live-recorded
 Binance Spot BTCUSDT** data: conservative-FIFO queue modeling, configurable
@@ -15,28 +11,10 @@ processing); 8 unit tests.
 → **[cpp_lob_sim/README.md](cpp_lob_sim/README.md)** — full docs, quickstart,
 charts, and results.
 
-## lob_mm_sim — supporting tooling
-
-- `recorder/record_btcusdt.py` — live BTCUSDT recorder (WS `depth@100ms` +
-  `aggTrade`, REST depth-1000 snapshots every 300 s) writing crash-safe JSONL
-  and hourly zstd Parquet tables.
-- Rust crate (`lobmm`) — earlier synthetic-flow order book / MM engine
-  (xorshift64* RNG, BTCUSDT-calibrated flow), kept for reference; 25 tests.
-
 ## Layout
 
 ```
-cpp_lob_sim/        C++20 replay simulator (build/, scripts/, src/, tests/)
-lob_mm_sim/         Rust synthetic engine + live data recorder
-  data/             recorded market data (gitignored; Parquet + JSONL)
-libs/               dependency catalog + pinned requirements for .venv
-  CATALOG.md        what's installed, why, and how to prune it
-.venv/              single Python 3.12 environment (gitignored)
-.venv-qlib/         isolated QLib + RD-Agent environment (gitignored)
-results/, nq_hod/   legacy experiments from earlier studies
+cpp_lob_sim/            C++20 replay simulator (src/, tests/, scripts/, docs/)
+lob_mm_sim/recorder/    live BTCUSDT recorder that produces the simulator's input
+libs/requirements.txt   Python packages for the build, data prep and charts
 ```
-
-All Python packages live in a gitignored `.venv/` at the repo root, plus an
-isolated `.venv-qlib/` for QLib/RD-Agent (dependency-isolated from `.venv/`);
-see **libs/CATALOG.md** for the package-by-package catalog and cleanup
-commands.
