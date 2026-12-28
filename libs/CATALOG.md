@@ -66,5 +66,22 @@ The recorder ran ~20 h wall-clock (Dec 27 07:36 → Dec 28 03:38) but the
 machine slept most of the night: only ~2.5 h of actual market data was
 captured (dense: Dec 27 07:36–08:57; the rest are short wake-bursts, mostly
 REST snapshots). For clean backtests, prefer the dense window or filter
-gaps; for continuous recording keep the machine awake
-(`caffeinate -i` / `pmset`).
+gaps.
+
+**Recommended recorder launch** (survives idle sleep via caffeinate):
+
+```bash
+cd lob_mm_sim && nohup caffeinate -i -m -s ../.venv/bin/python \
+    recorder/record_btcusdt.py >> recorder/recorder.log 2>&1 &
+```
+
+`caffeinate` cannot override three things, so for continuous recording:
+
+1. **Plug in power** — macOS force-sleeps at low battery (~10%) regardless
+   of caffeinate.
+2. **Keep the lid open** (or attach an external display + power) —
+   clamshell sleep overrides caffeinate. For lid-closed running:
+   `sudo pmset -a sleep 0` (and `sudo pmset -b disablesleep 1` for battery,
+   not recommended).
+3. Watch for `keepalive ping timeout` reconnects in `recorder.log` — they
+   mark sleep/network blips; gaps between hourly Parquet files confirm them.
