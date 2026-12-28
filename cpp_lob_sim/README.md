@@ -19,24 +19,30 @@ once queue position and latency are accounted for — measured by markouts at
 | **Strategies** | SymmetricQuoter baseline → Avellaneda-Stoikov → ToxicityAwareAS (OBI skew + trade-flow toxicity defense); CLI latency sweep 10 µs – 10 ms |
 | **Tests** | 8 unit tests: book invariants vs brute force, latency enforcement, queue priority, accounting conservation, strategy behavior |
 
-## Quickstart (3 commands, from a fresh clone)
+## Quickstart (from a fresh clone)
 
-Requires: C++20 compiler, CMake, Python ≥ 3.9 with `pyarrow`, `pandas`,
-`matplotlib`.
+Requires: C++20 compiler, Python ≥ 3.10. One-time environment setup from
+the repo root (creates the single `.venv/` — see `libs/CATALOG.md`):
+
+```bash
+uv venv .venv --python 3.12 && uv pip install --python .venv/bin/python -r libs/requirements.txt
+```
+
+Then, from `cpp_lob_sim/`:
 
 ```bash
 # 1) Build + run the test suite (Release)
-cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && ctest --test-dir build
+../.venv/bin/cmake -B build -DCMAKE_BUILD_TYPE=Release && ../.venv/bin/cmake --build build -j && ../.venv/bin/ctest --test-dir build
 
 # 2) Record live BTCUSDT data (~30–60 min; Ctrl-C when done)
-python3 ../lob_mm_sim/recorder/record_btcusdt.py
+../.venv/bin/python ../lob_mm_sim/recorder/record_btcusdt.py
 
 # 3) Convert recorded Parquet → binary events, regenerate charts + summary table
-python3 scripts/prep_data.py \
+../.venv/bin/python scripts/prep_data.py \
     --recorder-parquet '../lob_mm_sim/data/parquet/btcusdt_depth_*.parquet' \
     --recorder-parquet '../lob_mm_sim/data/parquet/btcusdt_trades_*.parquet' \
     --out build/events.bin && \
-python3 scripts/analyze_results.py --events build/events.bin
+../.venv/bin/python scripts/analyze_results.py --events build/events.bin
 ```
 
 ## Data prep

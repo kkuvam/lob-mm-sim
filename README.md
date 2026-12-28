@@ -29,5 +29,12 @@ charts, and results.
 cpp_lob_sim/        C++20 replay simulator (build/, scripts/, src/, tests/)
 lob_mm_sim/         Rust synthetic engine + live data recorder
   data/             recorded market data (gitignored; Parquet + JSONL)
+libs/               dependency catalog + pinned requirements for .venv
+  CATALOG.md        what's installed, why, and how to prune it
+.venv/              single Python 3.12 environment (gitignored)
 results/, nq_hod/   legacy experiments from earlier studies
 ```
+
+All Python packages live in one gitignored `.venv/` at the repo root;
+see **libs/CATALOG.md** for the package-by-package catalog and cleanup
+commands.
