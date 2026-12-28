@@ -32,9 +32,11 @@ lob_mm_sim/         Rust synthetic engine + live data recorder
 libs/               dependency catalog + pinned requirements for .venv
   CATALOG.md        what's installed, why, and how to prune it
 .venv/              single Python 3.12 environment (gitignored)
+.venv-qlib/         isolated QLib + RD-Agent environment (gitignored)
 results/, nq_hod/   legacy experiments from earlier studies
 ```
 
-All Python packages live in one gitignored `.venv/` at the repo root;
+All Python packages live in a gitignored `.venv/` at the repo root, plus an
+isolated `.venv-qlib/` for QLib/RD-Agent (dependency-isolated from `.venv/`);
 see **libs/CATALOG.md** for the package-by-package catalog and cleanup
 commands.

@@ -1,8 +1,14 @@
 # Dependency catalog
 
-Everything Python lives in **one environment**: `.venv/` at the repo root
+Most Python lives in **one environment**: `.venv/` at the repo root
 (gitignored, ~653 MB). Browse it with `.venv/bin/pip list`; the full pinned
 snapshot is [`requirements.txt`](requirements.txt) (68 packages).
+
+A second, isolated environment — `.venv-qlib/` — holds QLib + RD-Agent (see
+the section below). Their dependency trees conflict with the curated pins in
+`.venv/`: a combined install would downgrade `python-dateutil` 4.0 → 2.9,
+`pyarrow` 27 → 26 and `cachetools` 8 → 7, putting pandas 3.1 / gs-quant /
+yfinance at risk.
 
 ## Recreate from scratch
 
@@ -15,6 +21,40 @@ uv pip install --python .venv/bin/python -r libs/requirements.txt
 
 The interpreter itself is a uv-managed standalone CPython 3.12.13
 (`~/.local/share/uv/python/`, outside the repo).
+
+## `.venv-qlib/` — QLib + RD-Agent sandbox
+
+Isolated Python 3.12 environment for **QLib** (`pyqlib` 0.9.7) and
+**RD-Agent** (`rdagent` 1.0.0) — ~350 packages, 1.7 GB. Kept out of `.venv/`
+because of the dependency conflicts noted above.
+
+Run things with `.venv-qlib/bin/python` (or `source .venv-qlib/bin/activate`);
+the `rdagent` CLI lives in `.venv-qlib/bin/`.
+
+Recreate from scratch (pinned snapshot: [`requirements-qlib.txt`](requirements-qlib.txt)):
+
+```bash
+uv venv .venv-qlib --python 3.12
+uv pip install --python .venv-qlib/bin/python -r libs/requirements-qlib.txt
+```
+
+Known quirks (full details in the `qlib-overview` pi skill,
+`~/.agents/skills/qlib-overview/`):
+
+- **lightgbm needs OpenMP.** `libomp.dylib` (23.1.8, extracted from the
+  Homebrew bottle via GHCR because Homebrew is unusable for this user —
+  `/opt/homebrew` is owned by another account) lives in the uv-Python lib
+  dir: `~/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/`.
+  If the uv Python 3.12 is reinstalled, re-copy it or `import lightgbm`
+  fails with `dlopen ... libomp.dylib`.
+- QLib `model.fit()` needs `MLFLOW_ALLOW_FILE_STORE=true` — mlflow 3.x
+  rejects the `./mlruns` file-store backend QLib defaults to.
+- Scripts using expression features or handlers need an
+  `if __name__ == "__main__":` guard (macOS spawn + joblib).
+
+QLib sample data lives at `~/.qlib/qlib_data/us_data` (~777 MB, US daily,
+**ends 2020-11-10**, quality dubious — bring your own data for real
+research).
 
 ## Top-level packages — what each is for, and what breaks if you remove it
 
@@ -34,9 +74,10 @@ The interpreter itself is a uv-managed standalone CPython 3.12.13
 Everything else in `requirements.txt` is a transitive dependency of the
 above. Notable quant-relevant pulls: `scipy` 1.18, `statsmodels` 0.15,
 (econometrics/statistical models), `lmfit` 1.3 + `asteval`/`uncertainties`
-(least-squares model fitting), `formulaic`/`patsy` (model formula
-term-specification), `websockets` 17.4 (streaming clients), `curl-cffi` +
-`beautifulsoup4` (yfinance scraping stack), `peewee` (gs-quant caching ORM).
+(least-squares model fitting), `formulaic`/`patsy` (statsmodels'
+formula/term-specification stack), `websockets` 17.4 (streaming clients),
+`curl-cffi` + `beautifulsoup4` (yfinance scraping stack), `peewee`
+(yfinance's caching ORM).
 Prune with:
 
 ```bash
@@ -63,7 +104,8 @@ After removing anything, re-freeze the snapshot:
 | `cpp_lob_sim/results/` | backtest outputs (trades.csv, bench.json), gitignored | variable | `rm -rf cpp_lob_sim/results` |
 | `lob_mm_sim/target/` | Rust build artifacts | ~48 MB | `cargo clean --manifest-path lob_mm_sim/Cargo.toml` |
 | `~/.cargo/` | Rust crate registry/cache (shared, global — not repo-local) | global | `rm -rf ~/.cargo` (re-downloads on next build) |
-| `~/.local/share/uv/python/` | uv-managed CPython interpreters | ~100 MB | `uv python uninstall 3.12` (breaks `.venv`) |
+| `~/.local/share/uv/python/` | uv-managed CPython interpreters | ~100 MB | `uv python uninstall 3.12` (breaks `.venv`, `.venv-qlib`, and the libomp.dylib fix — see `.venv-qlib` section) |
+| `~/.qlib/qlib_data/us_data/` | QLib sample dataset (US daily, ends 2020-11-10) | ~777 MB | delete freely — re-download via `qlib.tests.data.GetData` |
 
 ## Data-coverage caveat (2026-12-28)
 

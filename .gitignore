@@ -3,10 +3,15 @@ __pycache__/
 *.pyc
 node_modules/
 .venv/
+.venv-qlib/
 
 # local caches + heavy artifacts
 data_cache/
 results/**/*.parquet
+# qlib/mlflow experiment tracking; rdagent workspace + caches
+mlruns/
+git_ignore_folder/
+pickle_cache/
 
 # old-project progress/debug logs
 results/**/*.log
