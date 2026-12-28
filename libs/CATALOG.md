@@ -20,11 +20,11 @@ The interpreter itself is a uv-managed standalone CPython 3.12.13
 
 | Package | Version | Purpose | Used by | Remove if... |
 |---|---|---|---|---|
-| `cmake` | 4.5.1 | C++ build system | `cpp_lob_sim` build (`cmake -B build ...`) | you never rebuild the C++ sim |
-| `pyarrow` | 22.x | Parquet read/write | recorder, `prep_data.py` | you stop using Parquet data |
-| `pandas` | 2.3.x | tabular analysis | `prep_data.py` (generic CSV/Parquet inputs), `analyze_results.py` | you drop the analysis scripts |
-| `numpy` | 2.5.x | numerics | `analyze_results.py`, transitive dep of several | (most things — dep of pandas/matplotlib) |
-| `matplotlib` | 3.9.x | charts | `analyze_results.py` (`docs/images/*.png`) | you stop generating charts |
+| `cmake` | 4.5.2 | C++ build system | `cpp_lob_sim` build (`cmake -B build ...`) | you never rebuild the C++ sim |
+| `pyarrow` | 27.0.0 | Parquet read/write | recorder, `prep_data.py` | you stop using Parquet data |
+| `pandas` | 3.1.2 | tabular analysis | `prep_data.py` (generic CSV/Parquet inputs), `analyze_results.py` | you drop the analysis scripts |
+| `numpy` | 2.5.5 | numerics | `analyze_results.py`, transitive dep of several | (most things — dep of pandas/matplotlib) |
+| `matplotlib` | 3.11.2 | charts | `analyze_results.py` (`docs/images/*.png`) | you stop generating charts |
 | `lxml` | 6.2.x | XML/HTML parsing | yfinance dependency (research scripts) | you remove yfinance |
 | `python-dotenv` | 1.2.x | `.env` loading | research scripts / credentials | you don't use `.env` |
 | `yfinance` | 1.9.0 | market data fetch | NQ / research scripts | you stop fetching Yahoo data |
@@ -32,7 +32,12 @@ The interpreter itself is a uv-managed standalone CPython 3.12.13
 | `quantlib` | 1.44.1 | fixed-income analytics (curves, bonds, swaps) — fully offline | experiments | you don't need bond/swap math |
 
 Everything else in `requirements.txt` is a transitive dependency of the
-above. Prune with:
+above. Notable quant-relevant pulls: `scipy` 1.18, `statsmodels` 0.15,
+(econometrics/statistical models), `lmfit` 1.3 + `asteval`/`uncertainties`
+(least-squares model fitting), `formulaic`/`patsy` (model formula
+term-specification), `websockets` 17.4 (streaming clients), `curl-cffi` +
+`beautifulsoup4` (yfinance scraping stack), `peewee` (gs-quant caching ORM).
+Prune with:
 
 ```bash
 uv pip uninstall --python .venv/bin/python <package>   # or .venv/bin/pip uninstall
